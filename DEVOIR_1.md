@@ -164,6 +164,21 @@ erDiagram
 
 **Invariant à contrôler :** `SORTIE.organisateur_id == BATEAU.proprietaire_id`. Cette personne est aussi le capitaine, sans entité séparée. **BF27 :** permis renseigné dans le profil pour tout bateau. **Capacité :** 12 personnes maximum à bord dont 1 capitaine, donc 11 places passagers au maximum, et jamais plus que la capacité réelle du bateau. `OCCURRENCE_SORTIE` est une hypothèse de modélisation qui relie les dates des sorties récurrentes aux réservations ; ce n'est pas une exigence supplémentaire. `langues` et `equipements` sont des listes de valeurs dont le stockage sera choisi à l'implémentation.
 
+**Valeurs autorisées par le CDC** (attributs typés `string` dans le diagramme) :
+
+| Attribut | Valeurs autorisées | Source |
+|---|---|---|
+| `UTILISATEUR.statut` | particulier, professionnel | Annexe 1 |
+| `UTILISATEUR.type_activite` | location, guide de pêche | Annexe 1 |
+| `BATEAU.type_permis_requis` | côtier, fluvial | Annexe 2 |
+| `BATEAU.type_bateau` | open, cabine, catamaran, voilier, jet-ski, canoë | Annexe 2 |
+| `BATEAU.equipements` (liste) | sondeur, vivier, échelle, GPS, porte-cannes, radio VHF | Annexe 2 |
+| `BATEAU.motorisation` | diesel, essence, aucun | Annexe 2 |
+| `SORTIE.type_sortie` | journalière, récurrente | Annexe 3 |
+| `SORTIE.type_tarif` | global, par personne | Annexe 3 |
+
+Le choix oui/non de l'annexe 5 (« poisson relâché ? ») est représenté par le booléen `PAGE_CARNET.relache`.
+
 ---
 
 ## 4. Liste des questions à poser

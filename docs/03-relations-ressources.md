@@ -138,6 +138,23 @@ La SORTIE précise `nombre_passagers_proposes`, qui doit être ≤ `capacite_pas
 
 `UTILISATEUR.langues` (annexe 1) et `BATEAU.equipements` (annexe 2) sont des listes de valeurs. Elles apparaissent comme de simples attributs dans le diagramme ; leur mode de stockage sera choisi lors de l'implémentation.
 
+## Valeurs autorisées
+
+Le CDC fixe les valeurs possibles des attributs suivants ; ils sont typés `string` dans le diagramme.
+
+| Attribut | Valeurs autorisées | Source |
+|---|---|---|
+| `UTILISATEUR.statut` | particulier, professionnel | Annexe 1 |
+| `UTILISATEUR.type_activite` | location, guide de pêche | Annexe 1 |
+| `BATEAU.type_permis_requis` | côtier, fluvial | Annexe 2 |
+| `BATEAU.type_bateau` | open, cabine, catamaran, voilier, jet-ski, canoë | Annexe 2 |
+| `BATEAU.equipements` (liste) | sondeur, vivier, échelle, GPS, porte-cannes, radio VHF | Annexe 2 |
+| `BATEAU.motorisation` | diesel, essence, aucun | Annexe 2 |
+| `SORTIE.type_sortie` | journalière, récurrente | Annexe 3 |
+| `SORTIE.type_tarif` | global, par personne | Annexe 3 |
+
+Le choix oui/non de l'annexe 5 (« poisson relâché ? ») est représenté par le booléen `PAGE_CARNET.relache`.
+
 ## Points fixés et points ouverts
 
 | Fixé pour ce devoir | Encore ouvert ou hypothèse |
