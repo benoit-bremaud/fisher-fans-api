@@ -62,7 +62,7 @@ Notre organisation repose sur trois pôles de responsabilité. Chaque membre pre
 - **Pull Requests :** relecture croisée ; mise à jour du diagramme et des règles retenues lorsqu'une décision est documentée.
 - **Intégration :** chaque membre écrit les tests et la documentation de son module ; la spécification OpenAPI et la recette finale sont relues par les trois membres.
 
-> Les tâches T11 à T13 (devoirs 2, 3 et 4) sont des travaux collectifs. Leur répartition détaillée sera décidée à l'approche de chaque devoir, en s'appuyant sur les responsabilités ci-dessus.
+> Les tâches T11 à T13 (devoirs 2, 3 et 4) restent collectives : Benoît coordonne la spécification OpenAPI et la recette, Maximilian prépare les scénarios de tests ; la répartition détaillée sera décidée à l'approche de chaque devoir.
 
 ---
 
