@@ -7,7 +7,7 @@ Fisher Fans permet à des passionnés de pêche en mer de partager des sorties d
 ## Équipe
 
 - Benoît Bremaud ([@benoit-bremaud](https://github.com/benoit-bremaud))
-- Maximillien
+- Maximilian
 - Clément ([@yazii](https://github.com/yazii))
 
 ## Fonctionnalités principales
