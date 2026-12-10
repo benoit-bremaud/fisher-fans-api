@@ -1,0 +1,172 @@
+classDiagram
+    direction TB
+
+    %% =========================================================
+    %% Fisher Fans : diagramme de classes UML (modèle métier)
+    %% Source de vérité : docs/class-diagram.md (hypothèses, ambiguïtés)
+    %% [PK] = identifiant ; les clés étrangères sont indiquées entre
+    %% parenthèses sur le libellé des associations (aide au mapping).
+    %% <<proposition>> = classe ajoutée par rapport aux annexes du CDC.
+    %% =========================================================
+
+    class Utilisateur {
+        Long id [PK]
+        String nom
+        String prenom
+        Date dateNaissance
+        String email [unique]
+        String telephone
+        String adresse
+        String codePostal
+        String ville
+        String[1..*] langues
+        String avatarUrl [0..1]
+        String numeroPermis [0..1]
+        String numeroAssurance [0..1]
+        StatutUtilisateur statut
+        DateTime anonymiseLe [0..1]
+    }
+
+    class ProfilProfessionnel {
+        <<proposition>>
+        Long id [PK]
+        String nomSociete
+        TypeActivite typeActivite
+        String numeroSiret
+        String numeroRegistreCommerce
+    }
+
+    class Bateau {
+        Long id [PK]
+        String nom
+        String description
+        String marque
+        Integer anneeFabrication
+        String photoUrl [0..1]
+        TypePermis typePermisRequis
+        TypeBateau typeBateau
+        Equipement[0..*] equipements
+        Decimal montantCaution
+        Integer capacitePassagersMax
+        Integer nombreCouchages
+        String portAttache
+        Decimal latitude
+        Decimal longitude
+        Motorisation motorisation
+        Integer puissanceCv [0..1]
+    }
+
+    class Sortie {
+        Long id [PK]
+        String titre
+        String informationsPratiques
+        TypeSortie typeSortie
+        TypeTarif typeTarif
+        Decimal prix
+        Integer nombrePassagersProposes
+    }
+
+    class OccurrenceSortie {
+        <<proposition>>
+        Long id [PK]
+        DateTime dateHeureDebut
+        DateTime dateHeureFin
+        Integer /placesRestantes
+    }
+
+    class Reservation {
+        Long id [PK]
+        Integer nombrePlaces
+        Decimal prixTotal
+    }
+
+    class CarnetPeche {
+        Long id [PK]
+        Integer /nombrePages
+    }
+
+    class PageCarnet {
+        Long id [PK]
+        String nomPoisson
+        String photoUrl [0..1]
+        String commentaire [0..1]
+        Decimal tailleCm
+        Decimal poidsKg
+        String lieuPeche
+        Date datePeche
+        Boolean relache
+    }
+
+    %% ---------------- Associations ----------------
+    Utilisateur "1" *-- "0..1" ProfilProfessionnel : est complété par (utilisateur_id)
+    Utilisateur "1" --> "0..*" Bateau : possède (proprietaire_id)
+    Utilisateur "1" --> "0..*" Sortie : organise et pilote (organisateur_id)
+    Sortie "0..*" --> "1" Bateau : utilise (bateau_id)
+    Sortie "1" *-- "1..*" OccurrenceSortie : est planifiée en (sortie_id)
+    Reservation "0..*" --> "1" OccurrenceSortie : porte sur (occurrence_sortie_id)
+    Reservation "0..*" --> "1" Utilisateur : est effectuée par (utilisateur_id)
+    Utilisateur "1" *-- "0..1" CarnetPeche : tient (proprietaire_id)
+    CarnetPeche "1" *-- "0..*" PageCarnet : contient (carnet_peche_id)
+
+    %% ---------------- Contraintes principales ----------------
+    note for Sortie "C1 (BF26) : organisateur = bateau.proprietaire<br>C2 : nombrePassagersProposes <= bateau.capacitePassagersMax<br>C3 : JOURNALIERE => 1 occurrence ; RECURRENTE => 1..* occurrences"
+    note for Bateau "C4 (BF27) : creation interdite si proprietaire.numeroPermis absent<br>C5 (convention equipe) : 0 <= capacitePassagersMax <= 11<br>(capitaine exclu, 12 personnes max a bord)"
+    note for Reservation "C6 : somme des nombrePlaces par occurrence <= sortie.nombrePassagersProposes<br>C7 : prixTotal = prix x nombrePlaces si PAR_PERSONNE (GLOBAL : a clarifier)"
+
+    %% ---------------- Énumérations ----------------
+    class StatutUtilisateur {
+        <<enumeration>>
+        PARTICULIER
+        PROFESSIONNEL
+    }
+
+    class TypeActivite {
+        <<enumeration>>
+        LOCATION
+        GUIDE_DE_PECHE
+    }
+
+    class TypePermis {
+        <<enumeration>>
+        COTIER
+        FLUVIAL
+    }
+
+    class TypeBateau {
+        <<enumeration>>
+        OPEN
+        CABINE
+        CATAMARAN
+        VOILIER
+        JET_SKI
+        CANOE
+    }
+
+    class Equipement {
+        <<enumeration>>
+        SONDEUR
+        VIVIER
+        ECHELLE
+        GPS
+        PORTE_CANNES
+        RADIO_VHF
+    }
+
+    class Motorisation {
+        <<enumeration>>
+        DIESEL
+        ESSENCE
+        AUCUNE
+    }
+
+    class TypeSortie {
+        <<enumeration>>
+        JOURNALIERE
+        RECURRENTE
+    }
+
+    class TypeTarif {
+        <<enumeration>>
+        GLOBAL
+        PAR_PERSONNE
+    }
