@@ -1,5 +1,7 @@
 # Fisher Fans — Devoir 1 : questions restantes pour le professeur (version 2)
 
+> **Archive historique — brouillon du devoir 1 (20 novembre 2026).** Ce document n'est plus à jour et certaines règles qu'il présente comme définitives ont été remplacées. Décisions en vigueur : [`DEVOIR2_QUESTION.md`](../../devoir2/DEVOIR2_QUESTION.md) ; modèle actuel : [`class-diagram.md`](../../class-diagram.md) ; index : [devoir 1](../../devoir1/README.md).
+
 **Contexte :** le professeur a indiqué oralement qu'il fallait respecter le cahier des charges sans le modifier pour l'adapter à la réalité. Les questions **déjà tranchées** ne figurent donc plus parmi les questions ouvertes : BF27 s'applique à tout bateau ; BF26 exige un bateau enregistré ; le propriétaire = organisateur = capitaine ; pas de conducteur distinct. L'équipe retient 12 personnes maximum à bord, capitaine compris.
 
 ## Questions à poser (triées par impact)

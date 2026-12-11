@@ -1,5 +1,7 @@
 # Fisher Fans — Règles retenues pour le devoir 1 (version 2)
 
+> **Archive historique — brouillon du devoir 1 (20 novembre 2026).** Ce document n'est plus à jour et certaines règles qu'il présente comme définitives ont été remplacées. Décisions en vigueur : [`DEVOIR2_QUESTION.md`](../../devoir2/DEVOIR2_QUESTION.md) ; modèle actuel : [`class-diagram.md`](../../class-diagram.md) ; index : [devoir 1](../../devoir1/README.md).
+
 **Date :** 20 novembre 2026  
 **Source de référence :** cahier des charges du professeur, pages 11 à 23.  
 **Échange oral rapporté par l'équipe :** le professeur a demandé de respecter les exigences du CDC sans les adapter aux usages réels.

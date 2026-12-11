@@ -1,5 +1,7 @@
 # Fisher Fans — Devoir 1 (version 2)
 
+> **Archive historique — brouillon du devoir 1 (20 novembre 2026).** Ce document n'est plus à jour et certaines règles qu'il présente comme définitives ont été remplacées. Décisions en vigueur : [`DEVOIR2_QUESTION.md`](../../devoir2/DEVOIR2_QUESTION.md) ; modèle actuel : [`class-diagram.md`](../../class-diagram.md) ; index : [devoir 1](../../devoir1/README.md).
+
 ## 2. Répartition des tâches : Benoit, Max et le troisième membre (toi)
 
 **Statut :** proposition équilibrée à confirmer entre les trois membres selon leurs compétences et disponibilités. L'équipe utilisera le **dépôt public existant de Benoit**, `benoit-bremaud/fisher-fans-api`, une fois les invitations de collaboration acceptées. Aucun accès en écriture ni dépôt parallèle n'est présumé.

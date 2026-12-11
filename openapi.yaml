@@ -1,0 +1,2289 @@
+# Fisher Fans — Devoir 2 — Spécification OpenAPI 3.2
+# Document de conception, non déployé. Valeurs et identifiants fictifs.
+# Décisions métier de référence : docs/devoir2/DEVOIR2_QUESTION.md (Q1 à Q19).
+openapi: 3.2.0
+info:
+  title: Fisher Fans API
+  version: 1.0.0
+  summary: API de partage de sorties de pêche et de gestion des bateaux
+  description: >-
+    Spécification de l'API Fisher Fans (V1). Elle décrit les ressources du
+    diagramme de classes (docs/class-diagram.md) : utilisateurs, bateaux,
+    équipements, photos, sorties, règles de récurrence, occurrences,
+    réservations et carnet de pêche, avec leurs paramètres de chemin et de
+    recherche, corps de requête, réponses JSON, erreurs et schémas
+    réutilisables. Toutes les routes sont privées (JWT transmis en Bearer
+    Token) sauf l'inscription et la connexion. Les listes sont paginées de 10
+    à 25 éléments. Les erreurs suivent un format JSON commun (code, message).
+    La location autonome de bateaux est hors périmètre (Q17). Les points
+    encore ouverts (filtres et bounding box : Q5 ; types de bateaux et
+    motorisations supplémentaires : Q13) sont signalés dans les opérations
+    concernées. Références « Qn » : docs/devoir2/DEVOIR2_QUESTION.md.
+servers:
+  - url: https://localhost:8443/api/v1
+    description: Serveur local de développement (HTTPS)
+  - url: https://api.fisherfans.example/api/v1
+    description: URL illustrative, non déployée
+security:
+  - bearerAuth: []
+tags:
+  - name: Authentication
+    description: Inscription et connexion
+  - name: Users
+    description: Gestion des utilisateurs et de leurs ressources
+  - name: Boats
+    description: Gestion et recherche des embarcations et de leurs photos
+  - name: Equipment
+    description: >-
+      Équipements des bateaux : équipements standard de l'annexe 2 et
+      équipements personnalisés créés par les utilisateurs (nom et
+      description, sans photo, Q12)
+  - name: FishingTrips
+    description: Annonces de sorties de pêche
+  - name: Occurrences
+    description: Règles de récurrence et dates concrètes d'une sortie
+  - name: Bookings
+    description: Réservations de places
+  - name: FishingJournal
+    description: >-
+      Carnet de pêche global, unique par utilisateur : ses pages (captures)
+      sont indépendantes des sorties (Q16)
+
+paths:
+  # ---------------------------------------------------------------------------
+  # Authentification
+  # ---------------------------------------------------------------------------
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Créer un utilisateur
+      description: >-
+        Route publique. Un professionnel fournit professionalDetails ; le
+        SIRET est contrôlé sur son format uniquement (14 chiffres), sans
+        vérification externe en V1 (Q14).
+      operationId: registerUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegistration'
+            examples:
+              individual:
+                summary: Particulier
+                value:
+                  firstName: Camille
+                  lastName: Martin
+                  birthDate: '1997-04-15'
+                  email: camille.martin@example.com
+                  password: ExempleMotDePasse123!
+                  phone: '+33612345678'
+                  address: 12 rue du Port
+                  postalCode: '06000'
+                  city: Nice
+                  languages: [fr, en]
+                  userType: INDIVIDUAL
+                  licenseNumber: '12345678'
+                  insuranceNumber: ASSUR1234567
+              professional:
+                summary: Professionnel
+                value:
+                  firstName: Hugo
+                  lastName: Bernard
+                  birthDate: '1985-09-02'
+                  email: contact@location-antibes.example
+                  password: ExempleMotDePasse456!
+                  phone: '+33493000000'
+                  address: 3 quai des Pêcheurs
+                  postalCode: '06600'
+                  city: Antibes
+                  languages: [fr, en, it]
+                  userType: PROFESSIONAL
+                  professionalDetails:
+                    companyName: Location Antibes Mer
+                    activityType: RENTAL
+                    siretNumber: '12345678900012'
+                    commercialRegisterNumber: RCS Antibes 123 456 789
+      responses:
+        '201':
+          description: Utilisateur créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                user:
+                  $ref: '#/components/examples/UserExample'
+        '409':
+          description: Adresse e-mail déjà utilisée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: EMAIL_ALREADY_USED, message: Cette adresse e-mail est déjà utilisée. }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Obtenir un jeton d'accès
+      description: Route publique. Renvoie un JWT à transmettre dans l'en-tête Authorization (Bearer, Q2).
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: camille.martin@example.com
+              password: ExempleMotDePasse123!
+      responses:
+        '200':
+          description: Authentification réussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                accessToken: jwt-fictif
+                tokenType: Bearer
+                expiresIn: 3600
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # ---------------------------------------------------------------------------
+  # Utilisateurs
+  # ---------------------------------------------------------------------------
+  /users:
+    get:
+      tags: [Users]
+      summary: Rechercher des utilisateurs avec des filtres
+      description: >-
+        Renvoie uniquement le profil public des utilisateurs (sans e-mail,
+        adresse, téléphone ni date de naissance), conformément au RGPD. Les
+        filtres sont cumulables (ET logique) ; la liste définitive des filtres
+        combinables reste à valider (Q5, non répondue).
+      operationId: listUsers
+      parameters:
+        - name: city
+          in: query
+          description: Ville du profil
+          schema: { type: string }
+          example: Nice
+        - name: userType
+          in: query
+          description: Type de compte
+          schema: { $ref: '#/components/schemas/UserType' }
+          example: PROFESSIONAL
+        - name: activityType
+          in: query
+          description: Activité des professionnels
+          schema: { $ref: '#/components/schemas/ActivityType' }
+          example: FISHING_GUIDE
+        - name: language
+          in: query
+          description: Langue parlée (code ISO 639-1)
+          schema: { type: string, pattern: '^[a-z]{2}$' }
+          example: en
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Liste paginée de profils publics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUserList'
+              example:
+                data:
+                  - id: 15
+                    firstName: Hugo
+                    lastName: Bernard
+                    city: Antibes
+                    languages: [fr, en, it]
+                    userType: PROFESSIONAL
+                    avatarUrl: null
+                    companyName: Location Antibes Mer
+                    activityType: RENTAL
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Users]
+      summary: Consulter un utilisateur
+      description: >-
+        Le titulaire du compte reçoit son profil complet (User) ; les autres
+        utilisateurs reçoivent le profil public (PublicUser).
+      operationId: getUser
+      responses:
+        '200':
+          description: Profil utilisateur
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/User'
+                  - $ref: '#/components/schemas/PublicUser'
+              examples:
+                ownProfile:
+                  $ref: '#/components/examples/UserExample'
+                publicProfile:
+                  $ref: '#/components/examples/PublicUserExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Users]
+      summary: Modifier un utilisateur
+      description: Réservé au titulaire du compte.
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+            example: { phone: '+33687654321', city: Antibes, postalCode: '06600', languages: [fr, en, es] }
+      responses:
+        '200':
+          description: Profil mis à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+              examples:
+                user:
+                  $ref: '#/components/examples/UserExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Adresse e-mail déjà utilisée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: EMAIL_ALREADY_USED, message: Cette adresse e-mail est déjà utilisée. }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Users]
+      summary: Supprimer un compte et anonymiser ses données personnelles
+      description: >-
+        Réservé au titulaire du compte. Conformément au RGPD (Q15), les
+        données personnelles permettant d'identifier l'utilisateur sont
+        supprimées ou anonymisées (anonymizedAt renseigné), selon les
+        obligations de conservation applicables. L'historique des sorties et
+        des réservations peut être conservé sous une forme ne permettant plus
+        d'identifier l'utilisateur. Les conséquences sur les bateaux, sorties
+        et réservations liés seront précisées pendant le développement.
+      operationId: deleteUser
+      responses:
+        '204': { description: Compte supprimé / données anonymisées }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{userId}/boats:
+    get:
+      tags: [Users, Boats]
+      summary: Lister les bateaux d'un utilisateur
+      operationId: listUserBoats
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Bateaux de cet utilisateur
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoatList' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{userId}/fishing-trips:
+    get:
+      tags: [Users, FishingTrips]
+      summary: Lister les sorties organisées par un utilisateur
+      operationId: listUserFishingTrips
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Sorties de cet utilisateur
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingTripList' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{userId}/bookings:
+    get:
+      tags: [Users, Bookings]
+      summary: Lister les réservations d'un utilisateur
+      description: Accessible uniquement au titulaire du compte.
+      operationId: listUserBookings
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Réservations de cet utilisateur
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingList' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------------------
+  # Bateaux
+  # ---------------------------------------------------------------------------
+  /boats:
+    get:
+      tags: [Boats]
+      summary: Rechercher des bateaux, notamment dans une bounding box
+      description: >-
+        BF24 : recherche par bounding box sur les coordonnées du port
+        d'attache. Les quatre bornes géographiques s'utilisent ensemble ; si
+        une seule est fournie, ou si minLatitude > maxLatitude, l'API renvoie
+        400. Les autres critères sont cumulables (ET logique). Non tranché
+        (Q5, non répondue) : liste définitive des filtres combinables, limites
+        de la bounding box et traitement d'une boîte traversant le méridien
+        180° (minLongitude > maxLongitude).
+      operationId: listBoats
+      parameters:
+        - name: boatType
+          in: query
+          schema: { $ref: '#/components/schemas/BoatType' }
+          example: KAYAK
+        - name: engineType
+          in: query
+          schema: { $ref: '#/components/schemas/EngineType' }
+          example: NONE
+        - name: homePort
+          in: query
+          description: Nom du port d'attache
+          schema: { type: string }
+          example: Nice
+        - name: minPassengers
+          in: query
+          description: Capacité minimale
+          schema: { type: integer, minimum: 1 }
+          example: 2
+        - name: minLatitude
+          in: query
+          schema: { type: number, format: double, minimum: -90, maximum: 90 }
+          example: 43.60
+        - name: maxLatitude
+          in: query
+          schema: { type: number, format: double, minimum: -90, maximum: 90 }
+          example: 43.80
+        - name: minLongitude
+          in: query
+          schema: { type: number, format: double, minimum: -180, maximum: 180 }
+          example: 7.10
+        - name: maxLongitude
+          in: query
+          schema: { type: number, format: double, minimum: -180, maximum: 180 }
+          example: 7.40
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Liste de bateaux filtrée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoatList' }
+              example:
+                data:
+                  - id: 8
+                    ownerId: 12
+                    name: Petit Bleu
+                    description: Kayak de pêche équipé
+                    brand: Ocean Kayak
+                    manufactureYear: 2023
+                    boatType: KAYAK
+                    requiredLicense: null
+                    depositAmount: 100.00
+                    maxPassengers: 1
+                    berthCount: 0
+                    homePort: { name: Nice, latitude: 43.695, longitude: 7.285 }
+                    engineType: NONE
+                    enginePowerHp: null
+                    equipment: []
+                    photos: []
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Boats]
+      summary: Enregistrer un bateau
+      description: >-
+        Le propriétaire est l'utilisateur authentifié. BF27 et Q3 : un numéro
+        de permis (licenseNumber) doit figurer dans le profil pour enregistrer
+        une embarcation motorisée soumise à l'obligation réglementaire,
+        notamment au-delà de 4,5 kW (environ 6 CV). Les embarcations non
+        soumises à cette obligation (sans moteur ou de faible puissance)
+        peuvent être enregistrées sans numéro de permis. Les modalités de
+        vérification seront définies pendant le développement. Les valeurs
+        KAYAK et ELECTRIC n'ont pas encore été validées explicitement (Q13).
+      operationId: createBoat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BoatInput' }
+            examples:
+              kayak:
+                summary: Kayak sans moteur, enregistrable sans permis
+                value:
+                  name: Petit Bleu
+                  description: Kayak de pêche équipé
+                  brand: Ocean Kayak
+                  manufactureYear: 2023
+                  boatType: KAYAK
+                  requiredLicense: null
+                  depositAmount: 100.00
+                  maxPassengers: 1
+                  berthCount: 0
+                  homePort: { name: Nice, latitude: 43.695, longitude: 7.285 }
+                  engineType: NONE
+                  enginePowerHp: null
+                  equipmentIds: [3, 5]
+              motorBoat:
+                summary: Bateau à moteur de 115 CV, permis exigé
+                value:
+                  name: Grand Large
+                  description: Open de pêche
+                  brand: Bénéteau
+                  manufactureYear: 2019
+                  boatType: OPEN
+                  requiredLicense: COASTAL
+                  depositAmount: 1500.00
+                  maxPassengers: 6
+                  berthCount: 0
+                  homePort: { name: Antibes, latitude: 43.585, longitude: 7.128 }
+                  engineType: GASOLINE
+                  enginePowerHp: 115
+                  equipmentIds: [1, 4]
+      responses:
+        '201':
+          description: Bateau enregistré
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Boat' }
+              examples:
+                boat:
+                  $ref: '#/components/examples/BoatExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >-
+            Permis bateau absent du profil alors que la motorisation de
+            l'embarcation l'exige (BF27, Q3)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: LICENSE_REQUIRED, message: Un permis bateau est requis pour enregistrer ce bateau. }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /boats/{boatId}:
+    parameters:
+      - $ref: '#/components/parameters/BoatId'
+    get:
+      tags: [Boats]
+      summary: Consulter un bateau
+      operationId: getBoat
+      responses:
+        '200':
+          description: Détail du bateau
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Boat' }
+              examples:
+                boat:
+                  $ref: '#/components/examples/BoatExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Boats]
+      summary: Modifier un bateau
+      description: >-
+        Réservé au propriétaire du bateau. La règle de permis (BF27, Q3)
+        s'applique aussi lorsqu'une modification de motorisation rend le
+        permis obligatoire : l'API renvoie alors 403 LICENSE_REQUIRED.
+      operationId: updateBoat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BoatUpdate' }
+            example: { maxPassengers: 2, depositAmount: 150.00 }
+      responses:
+        '200':
+          description: Bateau modifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Boat' }
+              examples:
+                boat:
+                  $ref: '#/components/examples/BoatExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Boats]
+      summary: Supprimer un bateau
+      description: >-
+        Réservé au propriétaire. Refusé (409) si le bateau est utilisé par
+        une sortie ayant des occurrences futures réservées.
+      operationId: deleteBoat
+      responses:
+        '204': { description: Bateau supprimé }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Bateau utilisé par des sorties réservées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: BOAT_IN_USE, message: Ce bateau est utilisé par des sorties réservées. }
+
+  /boats/{boatId}/photos:
+    parameters:
+      - $ref: '#/components/parameters/BoatId'
+    get:
+      tags: [Boats]
+      summary: Lister les photos d'un bateau
+      operationId: listBoatPhotos
+      responses:
+        '200':
+          description: Photos triées par displayOrder
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BoatPhoto' }
+              example:
+                - { id: 4, url: 'https://images.example/boats/8-1.jpg', displayOrder: 0 }
+                - { id: 5, url: 'https://images.example/boats/8-2.jpg', displayOrder: 1 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Boats]
+      summary: Ajouter une photo à un bateau
+      description: Réservé au propriétaire du bateau. Un bateau peut avoir plusieurs photos (Q12).
+      operationId: addBoatPhoto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BoatPhotoInput' }
+            example: { url: 'https://images.example/boats/8-3.jpg', displayOrder: 2 }
+      responses:
+        '201':
+          description: Photo ajoutée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoatPhoto' }
+              example: { id: 6, url: 'https://images.example/boats/8-3.jpg', displayOrder: 2 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /boats/{boatId}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/BoatId'
+      - $ref: '#/components/parameters/PhotoId'
+    delete:
+      tags: [Boats]
+      summary: Retirer une photo d'un bateau
+      description: Réservé au propriétaire du bateau.
+      operationId: deleteBoatPhoto
+      responses:
+        '204': { description: Photo retirée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------------------
+  # Équipements
+  # ---------------------------------------------------------------------------
+  /equipment:
+    get:
+      tags: [Equipment]
+      summary: Lister les équipements
+      description: >-
+        Renvoie les équipements standard de l'annexe 2 (createdByUserId à
+        null) et les équipements personnalisés créés par les utilisateurs.
+      operationId: listEquipment
+      parameters:
+        - name: name
+          in: query
+          description: Recherche partielle sur le nom
+          schema: { type: string }
+          example: sondeur
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Équipements disponibles
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EquipmentList' }
+              example:
+                data:
+                  - { id: 1, name: Sondeur, description: Équipement standard (annexe 2), createdByUserId: null }
+                  - { id: 3, name: Sondeur GPS couleur, description: Écran 7 pouces, createdByUserId: 12 }
+                  - { id: 5, name: Gilet de sauvetage, description: null, createdByUserId: 12 }
+                pagination: { page: 1, perPage: 20, total: 3 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Equipment]
+      summary: Créer un équipement personnalisé
+      description: Le créateur est l'utilisateur authentifié. Un équipement a un nom et une description, sans photo (Q12).
+      operationId: createEquipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentInput' }
+            example: { name: Porte-cannes double, description: Fixation arrière }
+      responses:
+        '201':
+          description: Équipement créé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Equipment' }
+              examples:
+                equipment:
+                  $ref: '#/components/examples/EquipmentExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /equipment/{equipmentId}:
+    parameters:
+      - $ref: '#/components/parameters/EquipmentId'
+    get:
+      tags: [Equipment]
+      summary: Consulter un équipement
+      operationId: getEquipment
+      responses:
+        '200':
+          description: Détail de l'équipement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Equipment' }
+              examples:
+                equipment:
+                  $ref: '#/components/examples/EquipmentExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Equipment]
+      summary: Modifier un équipement
+      description: Réservé au créateur de l'équipement ; les équipements standard ne sont pas modifiables.
+      operationId: updateEquipment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EquipmentUpdate' }
+            example: { description: Fixation arrière inox }
+      responses:
+        '200':
+          description: Équipement modifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Equipment' }
+              examples:
+                equipment:
+                  $ref: '#/components/examples/EquipmentExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Equipment]
+      summary: Supprimer un équipement
+      description: >-
+        Réservé au créateur ; les équipements standard ne sont pas
+        supprimables. L'équipement est retiré des bateaux qui l'utilisent.
+      operationId: deleteEquipment
+      responses:
+        '204': { description: Équipement supprimé }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------------------
+  # Sorties de pêche
+  # ---------------------------------------------------------------------------
+  /fishing-trips:
+    get:
+      tags: [FishingTrips]
+      summary: Rechercher des sorties de pêche
+      description: >-
+        Les filtres sont cumulables (ET logique). from/to restreignent aux
+        sorties ayant au moins une occurrence dans l'intervalle. 400 si
+        minPrice > maxPrice ou from > to. La liste définitive des filtres
+        combinables reste à valider (Q5, non répondue).
+      operationId: listFishingTrips
+      parameters:
+        - name: boatId
+          in: query
+          schema: { type: integer, minimum: 1 }
+          example: 8
+        - name: organizerId
+          in: query
+          schema: { type: integer, minimum: 1 }
+          example: 12
+        - name: homePort
+          in: query
+          description: Port d'attache du bateau utilisé
+          schema: { type: string }
+          example: Nice
+        - name: minPrice
+          in: query
+          schema: { type: number, minimum: 0 }
+          example: 25
+        - name: maxPrice
+          in: query
+          schema: { type: number, minimum: 0 }
+          example: 80
+        - name: pricingType
+          in: query
+          schema: { $ref: '#/components/schemas/PricingType' }
+          example: PER_PERSON
+        - name: tripType
+          in: query
+          schema: { $ref: '#/components/schemas/TripType' }
+          example: RECURRING
+        - name: from
+          in: query
+          description: Date de début de la période recherchée
+          schema: { type: string, format: date }
+          example: '2027-02-01'
+        - name: to
+          in: query
+          description: Date de fin de la période recherchée
+          schema: { type: string, format: date }
+          example: '2027-02-28'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Sorties filtrées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingTripList' }
+              example:
+                data:
+                  - id: 21
+                    organizerId: 12
+                    boatId: 8
+                    title: Pêche côtière matinale
+                    practicalInfo: Prévoir un coupe-vent.
+                    tripType: RECURRING
+                    pricingType: PER_PERSON
+                    price: 45.00
+                    offeredSeats: 4
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [FishingTrips]
+      summary: Proposer une sortie de pêche
+      description: >-
+        L'organisateur est l'utilisateur authentifié. BF26 et Q4 : il doit
+        être propriétaire du bateau indiqué. offeredSeats, fixé par
+        l'organisateur, ne peut dépasser maxPassengers du bateau ;
+        l'organisateur garde ainsi les places nécessaires pour lui-même ou ses
+        proches (Q10). Les dates sont ajoutées ensuite, sous forme de règles de
+        récurrence ou d'occurrences ponctuelles.
+      operationId: createFishingTrip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FishingTripInput' }
+            example:
+              boatId: 8
+              title: Pêche côtière matinale
+              practicalInfo: Prévoir un coupe-vent.
+              tripType: RECURRING
+              pricingType: PER_PERSON
+              price: 45.00
+              offeredSeats: 4
+      responses:
+        '201':
+          description: Sortie créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingTrip' }
+              examples:
+                trip:
+                  $ref: '#/components/examples/FishingTripExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: L'utilisateur n'est pas propriétaire du bateau (BF26, Q4)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: BOAT_NOT_OWNED, message: Vous devez être propriétaire de ce bateau pour organiser une sortie. }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /fishing-trips/{tripId}:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    get:
+      tags: [FishingTrips]
+      summary: Consulter une sortie
+      operationId: getFishingTrip
+      responses:
+        '200':
+          description: Détail de la sortie
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingTrip' }
+              examples:
+                trip:
+                  $ref: '#/components/examples/FishingTripExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [FishingTrips]
+      summary: Modifier une sortie
+      description: >-
+        Réservé à l'organisateur. Le nombre de places offertes ne peut pas
+        descendre sous le nombre de places déjà réservées (409).
+      operationId: updateFishingTrip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FishingTripUpdate' }
+            example: { price: 50.00, practicalInfo: Prévoir un coupe-vent et des gants. }
+      responses:
+        '200':
+          description: Sortie modifiée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingTrip' }
+              examples:
+                trip:
+                  $ref: '#/components/examples/FishingTripExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [FishingTrips]
+      summary: Supprimer une sortie
+      description: Réservé à l'organisateur ; refusé si des occurrences futures sont réservées.
+      operationId: deleteFishingTrip
+      responses:
+        '204': { description: Sortie supprimée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  # ---------------------------------------------------------------------------
+  # Règles de récurrence et occurrences
+  # ---------------------------------------------------------------------------
+  /fishing-trips/{tripId}/recurrence-rules:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    get:
+      tags: [Occurrences]
+      summary: Lister les règles de récurrence d'une sortie
+      operationId: listRecurrenceRules
+      responses:
+        '200':
+          description: Règles de la sortie
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RecurrenceRule' }
+              example:
+                - id: 4
+                  tripId: 21
+                  dayOfWeek: SATURDAY
+                  intervalWeeks: 1
+                  startDate: '2027-02-01'
+                  endDate: '2027-03-31'
+                  startTime: '08:00'
+                  endTime: '12:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Occurrences]
+      summary: Définir une règle de récurrence
+      description: >-
+        Réservé à l'organisateur. La création génère les occurrences
+        correspondantes (TripOccurrence avec recurrenceRuleId renseigné).
+        Le mécanisme de récurrence est un choix de l'équipe (Q7) ; une sortie
+        peut porter plusieurs règles, et l'organisation précise des règles et
+        des dates sera définie pendant l'implémentation.
+      operationId: createRecurrenceRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecurrenceRuleInput' }
+            example:
+              dayOfWeek: SATURDAY
+              intervalWeeks: 1
+              startDate: '2027-02-01'
+              endDate: '2027-03-31'
+              startTime: '08:00'
+              endTime: '12:00'
+      responses:
+        '201':
+          description: Règle créée et occurrences générées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecurrenceRule' }
+              examples:
+                rule:
+                  $ref: '#/components/examples/RecurrenceRuleExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /fishing-trips/{tripId}/recurrence-rules/{ruleId}:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+      - $ref: '#/components/parameters/RuleId'
+    get:
+      tags: [Occurrences]
+      summary: Consulter une règle de récurrence
+      operationId: getRecurrenceRule
+      responses:
+        '200':
+          description: Règle de récurrence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecurrenceRule' }
+              examples:
+                rule:
+                  $ref: '#/components/examples/RecurrenceRuleExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Occurrences]
+      summary: Modifier une règle de récurrence
+      description: >-
+        Réservé à l'organisateur. Q8 : les occurrences existantes sont
+        conservées, qu'elles possèdent ou non des réservations ; la
+        modification d'une règle ne supprime aucune occurrence déjà créée.
+        L'organisateur peut retirer une occurrence non réservée avec
+        DELETE /fishing-trips/{tripId}/occurrences/{occurrenceId}.
+      operationId: updateRecurrenceRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecurrenceRuleUpdate' }
+            example: { endDate: '2027-04-30', startTime: '07:30' }
+      responses:
+        '200':
+          description: Règle modifiée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecurrenceRule' }
+              examples:
+                rule:
+                  $ref: '#/components/examples/RecurrenceRuleExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Occurrences]
+      summary: Supprimer une règle de récurrence
+      description: >-
+        Réservé à l'organisateur. Par cohérence avec Q8, les occurrences déjà
+        générées par la règle sont conservées (recurrenceRuleId passe à null) ;
+        l'organisateur peut ensuite retirer individuellement les occurrences
+        non réservées.
+      operationId: deleteRecurrenceRule
+      responses:
+        '204': { description: Règle supprimée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /fishing-trips/{tripId}/occurrences:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    get:
+      tags: [Occurrences]
+      summary: Lister les dates concrètes d'une sortie
+      operationId: listTripOccurrences
+      parameters:
+        - name: from
+          in: query
+          description: Première date incluse
+          schema: { type: string, format: date }
+          example: '2027-02-01'
+        - name: to
+          in: query
+          description: Dernière date incluse
+          schema: { type: string, format: date }
+          example: '2027-02-28'
+        - name: availableOnly
+          in: query
+          description: Ne renvoyer que les occurrences ayant encore des places disponibles
+          schema: { type: boolean, default: false }
+          example: true
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Dates de la sortie
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TripOccurrenceList' }
+              example:
+                data:
+                  - id: 31
+                    tripId: 21
+                    recurrenceRuleId: 4
+                    startAt: '2027-02-06T08:00:00+01:00'
+                    endAt: '2027-02-06T12:00:00+01:00'
+                    availableSeats: 2
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Occurrences]
+      summary: Ajouter une date ponctuelle à une sortie
+      description: Réservé à l'organisateur ; endAt doit être postérieur à startAt.
+      operationId: createTripOccurrence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TripOccurrenceInput' }
+            example:
+              startAt: '2027-02-20T08:00:00+01:00'
+              endAt: '2027-02-20T12:00:00+01:00'
+      responses:
+        '201':
+          description: Occurrence créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TripOccurrence' }
+              examples:
+                occurrence:
+                  $ref: '#/components/examples/TripOccurrenceExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /fishing-trips/{tripId}/occurrences/{occurrenceId}:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    get:
+      tags: [Occurrences]
+      summary: Consulter une occurrence et ses places disponibles
+      operationId: getTripOccurrence
+      responses:
+        '200':
+          description: Occurrence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TripOccurrence' }
+              examples:
+                occurrence:
+                  $ref: '#/components/examples/TripOccurrenceExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Occurrences]
+      summary: Supprimer une occurrence
+      description: Réservé à l'organisateur ; refusé si l'occurrence a des réservations.
+      operationId: deleteTripOccurrence
+      responses:
+        '204': { description: Occurrence supprimée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: L'occurrence possède des réservations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: OCCURRENCE_HAS_BOOKINGS, message: Cette date possède déjà des réservations. }
+
+  # ---------------------------------------------------------------------------
+  # Réservations
+  # ---------------------------------------------------------------------------
+  /bookings:
+    get:
+      tags: [Bookings]
+      summary: Rechercher des réservations
+      description: >-
+        Un utilisateur ne voit que ses propres réservations et celles des
+        occurrences des sorties qu'il organise ; filtrer sur un autre
+        utilisateur renvoie 403.
+      operationId: listBookings
+      parameters:
+        - name: userId
+          in: query
+          schema: { type: integer, minimum: 1 }
+          example: 12
+        - name: tripId
+          in: query
+          schema: { type: integer, minimum: 1 }
+          example: 21
+        - name: occurrenceId
+          in: query
+          schema: { type: integer, minimum: 1 }
+          example: 31
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Réservations filtrées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingList' }
+              example:
+                data:
+                  - { id: 90, userId: 12, occurrenceId: 31, seatCount: 2, totalPrice: 90.00 }
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Bookings]
+      summary: Réserver plusieurs places sur une occurrence
+      description: >-
+        Le réservant est l'utilisateur authentifié ; une réservation porte
+        sur une occurrence et peut couvrir plusieurs places (seatCount). Q11 :
+        premier arrivé, premier servi ; la vérification des places et la
+        création sont atomiques et une réservation ne dépasse jamais les
+        places disponibles (la demande perdante reçoit 409
+        BOOKING_CAPACITY_EXCEEDED). Q9 : totalPrice est calculé à la volée
+        par l'API lors de la réservation (PER_PERSON : price × seatCount ;
+        GLOBAL : formule définie pendant l'implémentation). Q10 :
+        l'organisateur ne peut pas réserver sa propre sortie.
+      operationId: createBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingInput' }
+            example: { occurrenceId: 31, seatCount: 2 }
+      responses:
+        '201':
+          description: Réservation créée ; prix total calculé par l'API
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+              examples:
+                booking:
+                  $ref: '#/components/examples/BookingExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: L'organisateur ne peut pas réserver sa propre sortie (Q10)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: OWN_TRIP_BOOKING, message: Vous ne pouvez pas réserver votre propre sortie. }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Plus assez de places disponibles ou occurrence passée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              examples:
+                capacityExceeded:
+                  $ref: '#/components/examples/BookingCapacityExceededError'
+                pastOccurrence:
+                  summary: Occurrence déjà passée
+                  value: { code: OCCURRENCE_IN_PAST, message: Cette date de sortie est déjà passée. }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    get:
+      tags: [Bookings]
+      summary: Consulter une réservation
+      description: Accessible au réservant et à l'organisateur de la sortie.
+      operationId: getBooking
+      responses:
+        '200':
+          description: Réservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+              examples:
+                booking:
+                  $ref: '#/components/examples/BookingExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Bookings]
+      summary: Modifier le nombre de places réservées
+      description: >-
+        Réservé au réservant ; totalPrice est recalculé. Le changement
+        d'occurrence d'une réservation n'est pas proposé en V1 : sa gestion
+        sera précisée pendant l'implémentation (Q10).
+      operationId: updateBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingUpdate' }
+            example: { seatCount: 3 }
+      responses:
+        '200':
+          description: Réservation modifiée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+              example: { id: 90, userId: 12, occurrenceId: 31, seatCount: 3, totalPrice: 135.00 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Plus assez de places disponibles (Q11)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              examples:
+                capacityExceeded:
+                  $ref: '#/components/examples/BookingCapacityExceededError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Bookings]
+      summary: Annuler une réservation
+      description: Réservé au réservant ; les places sont libérées.
+      operationId: deleteBooking
+      responses:
+        '204': { description: Réservation annulée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------------------
+  # Carnet de pêche
+  # ---------------------------------------------------------------------------
+  /users/{userId}/journal-entries:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [FishingJournal]
+      summary: Consulter les pages du carnet de pêche d'un utilisateur
+      description: >-
+        Chaque utilisateur dispose d'un seul carnet de pêche global (Q16),
+        identifié par son compte : il regroupe toutes ses captures,
+        indépendamment des sorties effectuées. Le carnet est privé ; seul son
+        propriétaire peut le consulter.
+      operationId: listFishingJournalEntries
+      parameters:
+        - name: fishName
+          in: query
+          schema: { type: string }
+          example: Dorade royale
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+          example: '2027-01-01'
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+          example: '2027-12-31'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+      responses:
+        '200':
+          description: Pages du carnet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingJournalEntryList' }
+              example:
+                data:
+                  - id: 42
+                    userId: 12
+                    fishName: Dorade royale
+                    photoUrl: https://images.example/fish/42.jpg
+                    comment: Remise à l'eau
+                    lengthCm: 42.5
+                    weightKg: 1.2
+                    location: Antibes
+                    caughtOn: '2027-02-20'
+                    released: true
+                pagination: { page: 1, perPage: 20, total: 1 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [FishingJournal]
+      summary: Ajouter une capture au carnet
+      description: Réservé au propriétaire du carnet.
+      operationId: createFishingJournalEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FishingJournalEntryInput' }
+            example:
+              fishName: Dorade royale
+              photoUrl: https://images.example/fish/42.jpg
+              comment: Remise à l'eau
+              lengthCm: 42.5
+              weightKg: 1.2
+              location: Antibes
+              caughtOn: '2027-02-20'
+              released: true
+      responses:
+        '201':
+          description: Page créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingJournalEntry' }
+              examples:
+                entry:
+                  $ref: '#/components/examples/FishingJournalEntryExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /users/{userId}/journal-entries/{entryId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - $ref: '#/components/parameters/EntryId'
+    get:
+      tags: [FishingJournal]
+      summary: Consulter une page du carnet
+      description: Réservé au propriétaire du carnet.
+      operationId: getFishingJournalEntry
+      responses:
+        '200':
+          description: Page du carnet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingJournalEntry' }
+              examples:
+                entry:
+                  $ref: '#/components/examples/FishingJournalEntryExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [FishingJournal]
+      summary: Modifier une page du carnet
+      description: Réservé au propriétaire du carnet (BF16, BF18).
+      operationId: updateFishingJournalEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FishingJournalEntryUpdate' }
+            example: { comment: 'Beau poisson, relâché après la photo.' }
+      responses:
+        '200':
+          description: Page modifiée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FishingJournalEntry' }
+              examples:
+                entry:
+                  $ref: '#/components/examples/FishingJournalEntryExample'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [FishingJournal]
+      summary: Supprimer une page du carnet
+      description: Réservé au propriétaire du carnet.
+      operationId: deleteFishingJournalEntry
+      responses:
+        '204': { description: Page supprimée }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        JWT obtenu via POST /auth/login et transmis dans l'en-tête HTTP
+        Authorization sous la forme « Bearer <jeton> » (Q2).
+
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Identifiant de l'utilisateur
+      schema: { type: integer, minimum: 1 }
+      example: 12
+    BoatId:
+      name: boatId
+      in: path
+      required: true
+      description: Identifiant du bateau
+      schema: { type: integer, minimum: 1 }
+      example: 8
+    PhotoId:
+      name: photoId
+      in: path
+      required: true
+      description: Identifiant de la photo
+      schema: { type: integer, minimum: 1 }
+      example: 4
+    EquipmentId:
+      name: equipmentId
+      in: path
+      required: true
+      description: Identifiant de l'équipement
+      schema: { type: integer, minimum: 1 }
+      example: 3
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      description: Identifiant de la sortie
+      schema: { type: integer, minimum: 1 }
+      example: 21
+    RuleId:
+      name: ruleId
+      in: path
+      required: true
+      description: Identifiant de la règle de récurrence
+      schema: { type: integer, minimum: 1 }
+      example: 4
+    OccurrenceId:
+      name: occurrenceId
+      in: path
+      required: true
+      description: Identifiant de l'occurrence
+      schema: { type: integer, minimum: 1 }
+      example: 31
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      description: Identifiant de la réservation
+      schema: { type: integer, minimum: 1 }
+      example: 90
+    EntryId:
+      name: entryId
+      in: path
+      required: true
+      description: Identifiant de la page du carnet
+      schema: { type: integer, minimum: 1 }
+      example: 42
+    Page:
+      name: page
+      in: query
+      description: Page de résultats (à partir de 1)
+      schema: { type: integer, minimum: 1, default: 1 }
+      example: 1
+    PerPage:
+      name: perPage
+      in: query
+      description: Nombre de résultats par page, entre 10 et 25 (Q6)
+      schema: { type: integer, minimum: 10, maximum: 25, default: 20 }
+      example: 20
+
+  responses:
+    Unauthorized:
+      description: Identification absente ou invalide
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: UNAUTHORIZED, message: Authentification requise. }
+    Forbidden:
+      description: Action non autorisée
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: FORBIDDEN, message: Accès refusé. }
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: NOT_FOUND, message: Ressource introuvable. }
+    BadRequest:
+      description: Paramètres de recherche incohérents
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: INVALID_BOUNDING_BOX, message: Bounding box invalide. }
+    ValidationError:
+      description: Données de requête invalides
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            code: VALIDATION_ERROR
+            message: Données invalides.
+            details:
+              - { field: seatCount, message: Doit être supérieur ou égal à 1. }
+    Conflict:
+      description: Conflit avec l'état actuel de la ressource (par exemple des réservations existantes)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: CONFLICT, message: Opération incompatible avec les réservations existantes. }
+
+  examples:
+    UserExample:
+      summary: Profil complet
+      value:
+        id: 12
+        firstName: Camille
+        lastName: Martin
+        birthDate: '1997-04-15'
+        email: camille.martin@example.com
+        phone: '+33612345678'
+        address: 12 rue du Port
+        postalCode: '06000'
+        city: Nice
+        languages: [fr, en]
+        userType: INDIVIDUAL
+        avatarUrl: null
+        licenseNumber: '12345678'
+        insuranceNumber: ASSUR1234567
+        professionalDetails: null
+        anonymizedAt: null
+    PublicUserExample:
+      summary: Profil public
+      value:
+        id: 12
+        firstName: Camille
+        lastName: Martin
+        city: Nice
+        languages: [fr, en]
+        userType: INDIVIDUAL
+        avatarUrl: null
+    BoatExample:
+      summary: Bateau
+      value:
+        id: 8
+        ownerId: 12
+        name: Petit Bleu
+        description: Kayak de pêche équipé
+        brand: Ocean Kayak
+        manufactureYear: 2023
+        boatType: KAYAK
+        requiredLicense: null
+        depositAmount: 100.00
+        maxPassengers: 1
+        berthCount: 0
+        homePort: { name: Nice, latitude: 43.695, longitude: 7.285 }
+        engineType: NONE
+        enginePowerHp: null
+        equipment:
+          - { id: 3, name: Sondeur, description: Sondeur GPS couleur, createdByUserId: 12 }
+        photos:
+          - { id: 4, url: 'https://images.example/boats/8-1.jpg', displayOrder: 0 }
+    EquipmentExample:
+      summary: Équipement
+      value: { id: 7, name: Porte-cannes double, description: Fixation arrière, createdByUserId: 12 }
+    FishingTripExample:
+      summary: Sortie
+      value:
+        id: 21
+        organizerId: 12
+        boatId: 8
+        title: Pêche côtière matinale
+        practicalInfo: Prévoir un coupe-vent.
+        tripType: RECURRING
+        pricingType: PER_PERSON
+        price: 45.00
+        offeredSeats: 4
+    RecurrenceRuleExample:
+      summary: Chaque samedi matin
+      value:
+        id: 4
+        tripId: 21
+        dayOfWeek: SATURDAY
+        intervalWeeks: 1
+        startDate: '2027-02-01'
+        endDate: '2027-03-31'
+        startTime: '08:00'
+        endTime: '12:00'
+    TripOccurrenceExample:
+      summary: Occurrence ponctuelle
+      value:
+        id: 32
+        tripId: 21
+        recurrenceRuleId: null
+        startAt: '2027-02-20T08:00:00+01:00'
+        endAt: '2027-02-20T12:00:00+01:00'
+        availableSeats: 4
+    BookingExample:
+      summary: Réservation de deux places
+      value: { id: 90, userId: 12, occurrenceId: 31, seatCount: 2, totalPrice: 90.00 }
+    BookingCapacityExceededError:
+      summary: Places insuffisantes (Q11, Q18)
+      value: { code: BOOKING_CAPACITY_EXCEEDED, message: Le nombre de places disponibles est insuffisant. }
+    FishingJournalEntryExample:
+      summary: Page du carnet
+      value:
+        id: 42
+        userId: 12
+        fishName: Dorade royale
+        photoUrl: https://images.example/fish/42.jpg
+        comment: Remise à l'eau
+        lengthCm: 42.5
+        weightKg: 1.2
+        location: Antibes
+        caughtOn: '2027-02-20'
+        released: true
+
+  schemas:
+    ApiError:
+      type: object
+      description: >-
+        Format commun des erreurs (Q18) : un code métier stable et un message
+        explicatif. Codes HTTP utilisés : 400, 401, 403, 404, 409 et 422.
+      required: [code, message]
+      properties:
+        code: { type: string, example: VALIDATION_ERROR }
+        message: { type: string, example: Données invalides. }
+        details:
+          type: array
+          description: Détail champ par champ (erreurs de validation)
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+    UserType:
+      type: string
+      enum: [INDIVIDUAL, PROFESSIONAL]
+    ActivityType:
+      type: string
+      enum: [RENTAL, FISHING_GUIDE]
+    BoatType:
+      type: string
+      description: Valeurs de l'annexe 2, plus KAYAK (ajout de l'équipe, non encore validé, Q13).
+      enum: [OPEN, CABIN, CATAMARAN, SAILBOAT, JET_SKI, CANOE, KAYAK]
+    EngineType:
+      type: string
+      description: Valeurs de l'annexe 2, plus ELECTRIC (ajout de l'équipe, non encore validé, Q13).
+      enum: [DIESEL, GASOLINE, ELECTRIC, NONE]
+    LicenseType:
+      type: string
+      description: "Type de permis requis par l'embarcation (annexe 2 : côtier, fluvial)."
+      enum: [COASTAL, RIVER]
+    TripType:
+      type: string
+      description: "Type de sortie (annexe 3 : journalière, récurrente)."
+      enum: [DAILY, RECURRING]
+    PricingType:
+      type: string
+      enum: [GLOBAL, PER_PERSON]
+    DayOfWeek:
+      type: string
+      enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+    Location:
+      type: object
+      additionalProperties: false
+      required: [name, latitude, longitude]
+      properties:
+        name: { type: string, example: Nice }
+        latitude: { type: number, format: double, minimum: -90, maximum: 90, example: 43.695 }
+        longitude: { type: number, format: double, minimum: -180, maximum: 180, example: 7.285 }
+    ProfessionalDetails:
+      type: object
+      description: Informations spécifiques à un utilisateur professionnel (ProfessionalUser)
+      required: [companyName, activityType, siretNumber, commercialRegisterNumber]
+      properties:
+        companyName: { type: string, minLength: 1 }
+        activityType: { $ref: '#/components/schemas/ActivityType' }
+        siretNumber:
+          type: string
+          pattern: '^[0-9]{14}$'
+          description: Format contrôlé (14 chiffres), sans vérification externe en V1 (Q14)
+        commercialRegisterNumber: { type: string, minLength: 1 }
+    LanguageList:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: { type: string, pattern: '^[a-z]{2}$' }
+      example: [fr, en]
+    User:
+      type: object
+      description: Profil complet, visible par son titulaire uniquement
+      required: [id, firstName, lastName, birthDate, email, phone, address, postalCode, city, languages, userType]
+      properties:
+        id: { type: integer, readOnly: true }
+        firstName: { type: string }
+        lastName: { type: string }
+        birthDate: { type: string, format: date }
+        email: { type: string, format: email }
+        phone: { type: string }
+        address: { type: string }
+        postalCode: { type: string }
+        city: { type: string }
+        languages: { $ref: '#/components/schemas/LanguageList' }
+        userType: { $ref: '#/components/schemas/UserType' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
+        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
+        professionalDetails:
+          oneOf:
+            - { $ref: '#/components/schemas/ProfessionalDetails' }
+            - { type: 'null' }
+        anonymizedAt: { type: [string, 'null'], format: date-time, readOnly: true }
+    PublicUser:
+      type: object
+      description: Profil public (sans données personnelles de contact)
+      required: [id, firstName, lastName, city, languages, userType]
+      properties:
+        id: { type: integer, readOnly: true }
+        firstName: { type: string }
+        lastName: { type: string }
+        city: { type: string }
+        languages: { $ref: '#/components/schemas/LanguageList' }
+        userType: { $ref: '#/components/schemas/UserType' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        companyName: { type: string, description: Professionnels uniquement }
+        activityType: { $ref: '#/components/schemas/ActivityType' }
+    UserRegistration:
+      type: object
+      description: Les professionnels doivent fournir professionalDetails.
+      required: [firstName, lastName, birthDate, email, password, phone, address, postalCode, city, languages, userType]
+      properties:
+        firstName: { type: string, minLength: 1 }
+        lastName: { type: string, minLength: 1 }
+        birthDate: { type: string, format: date }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8, writeOnly: true }
+        phone: { type: string }
+        address: { type: string }
+        postalCode: { type: string }
+        city: { type: string }
+        languages: { $ref: '#/components/schemas/LanguageList' }
+        userType: { $ref: '#/components/schemas/UserType' }
+        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
+        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
+        professionalDetails:
+          oneOf:
+            - { $ref: '#/components/schemas/ProfessionalDetails' }
+            - { type: 'null' }
+      if:
+        required: [userType]
+        properties:
+          userType: { const: PROFESSIONAL }
+      then:
+        required: [professionalDetails]
+        properties:
+          professionalDetails: { $ref: '#/components/schemas/ProfessionalDetails' }
+    UserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        firstName: { type: string, minLength: 1 }
+        lastName: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        phone: { type: string }
+        address: { type: string }
+        postalCode: { type: string }
+        city: { type: string }
+        languages: { $ref: '#/components/schemas/LanguageList' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
+        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
+        professionalDetails:
+          oneOf:
+            - { $ref: '#/components/schemas/ProfessionalDetails' }
+            - { type: 'null' }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, writeOnly: true }
+    TokenResponse:
+      type: object
+      required: [accessToken, tokenType]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, description: Durée de validité en secondes }
+    BoatPhoto:
+      type: object
+      required: [id, url, displayOrder]
+      properties:
+        id: { type: integer, readOnly: true }
+        url: { type: string, format: uri }
+        displayOrder: { type: integer, minimum: 0 }
+    BoatPhotoInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri }
+        displayOrder: { type: integer, minimum: 0, default: 0 }
+    Equipment:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, readOnly: true }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        createdByUserId:
+          type: [integer, 'null']
+          readOnly: true
+          description: Créateur d'un équipement personnalisé ; null pour un équipement standard de l'annexe 2
+    EquipmentInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: [string, 'null'] }
+    EquipmentUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: [string, 'null'] }
+    RequiredLicense:
+      description: Type de permis requis ; null si l'embarcation n'exige pas de permis (Q3)
+      oneOf:
+        - { $ref: '#/components/schemas/LicenseType' }
+        - { type: 'null' }
+    EnginePowerHp:
+      type: [number, 'null']
+      minimum: 0
+      description: >-
+        Puissance du moteur en CV (annexe 2) ; null si engineType vaut NONE.
+        Décimale pour représenter les petits moteurs (9,9 CV) et le seuil
+        réglementaire d'environ 6 CV (4,5 kW) utilisé pour le permis (Q3).
+    Boat:
+      type: object
+      required: [id, ownerId, name, brand, manufactureYear, boatType, depositAmount, maxPassengers, berthCount, homePort, engineType, equipment, photos]
+      properties:
+        id: { type: integer, readOnly: true }
+        ownerId: { type: integer, readOnly: true }
+        name: { type: string }
+        description: { type: string }
+        brand: { type: string }
+        manufactureYear: { type: integer, minimum: 1900 }
+        boatType: { $ref: '#/components/schemas/BoatType' }
+        requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
+        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        maxPassengers: { type: integer, minimum: 1 }
+        berthCount: { type: integer, minimum: 0 }
+        homePort: { $ref: '#/components/schemas/Location' }
+        engineType: { $ref: '#/components/schemas/EngineType' }
+        enginePowerHp: { $ref: '#/components/schemas/EnginePowerHp' }
+        equipment:
+          type: array
+          items: { $ref: '#/components/schemas/Equipment' }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/BoatPhoto' }
+    BoatInput:
+      type: object
+      required: [name, brand, manufactureYear, boatType, depositAmount, maxPassengers, berthCount, homePort, engineType]
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        brand: { type: string }
+        manufactureYear: { type: integer, minimum: 1900 }
+        boatType: { $ref: '#/components/schemas/BoatType' }
+        requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
+        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        maxPassengers: { type: integer, minimum: 1 }
+        berthCount: { type: integer, minimum: 0 }
+        homePort: { $ref: '#/components/schemas/Location' }
+        engineType: { $ref: '#/components/schemas/EngineType' }
+        enginePowerHp: { $ref: '#/components/schemas/EnginePowerHp' }
+        equipmentIds:
+          type: array
+          uniqueItems: true
+          items: { type: integer, minimum: 1 }
+    BoatUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
+        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        maxPassengers: { type: integer, minimum: 1 }
+        berthCount: { type: integer, minimum: 0 }
+        homePort: { $ref: '#/components/schemas/Location' }
+        engineType: { $ref: '#/components/schemas/EngineType' }
+        enginePowerHp: { $ref: '#/components/schemas/EnginePowerHp' }
+        equipmentIds:
+          type: array
+          uniqueItems: true
+          items: { type: integer, minimum: 1 }
+    FishingTrip:
+      type: object
+      required: [id, organizerId, boatId, title, practicalInfo, tripType, pricingType, price, offeredSeats]
+      properties:
+        id: { type: integer, readOnly: true }
+        organizerId:
+          type: integer
+          readOnly: true
+          description: Organisateur, obligatoirement propriétaire du bateau (BF26, Q4)
+        boatId: { type: integer }
+        title: { type: string }
+        practicalInfo: { type: string }
+        tripType: { $ref: '#/components/schemas/TripType' }
+        pricingType: { $ref: '#/components/schemas/PricingType' }
+        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        offeredSeats:
+          type: integer
+          minimum: 1
+          description: Places proposées par l'organisateur pour chaque occurrence, au plus maxPassengers du bateau (Q10)
+    FishingTripInput:
+      type: object
+      required: [boatId, title, practicalInfo, tripType, pricingType, price, offeredSeats]
+      properties:
+        boatId: { type: integer, minimum: 1 }
+        title: { type: string, minLength: 1 }
+        practicalInfo: { type: string }
+        tripType: { $ref: '#/components/schemas/TripType' }
+        pricingType: { $ref: '#/components/schemas/PricingType' }
+        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        offeredSeats: { type: integer, minimum: 1 }
+    FishingTripUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1 }
+        practicalInfo: { type: string }
+        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        offeredSeats: { type: integer, minimum: 1 }
+    LocalTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      description: Heure locale du port d'attache (HH:MM), sans fuseau horaire
+      example: '08:00'
+    RecurrenceRule:
+      allOf:
+        - { $ref: '#/components/schemas/RecurrenceRuleInput' }
+        - type: object
+          required: [id, tripId]
+          properties:
+            id: { type: integer, readOnly: true }
+            tripId: { type: integer, readOnly: true }
+    RecurrenceRuleInput:
+      type: object
+      required: [dayOfWeek, intervalWeeks, startDate, endDate, startTime, endTime]
+      properties:
+        dayOfWeek: { $ref: '#/components/schemas/DayOfWeek' }
+        intervalWeeks: { type: integer, minimum: 1 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
+    RecurrenceRuleUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        dayOfWeek: { $ref: '#/components/schemas/DayOfWeek' }
+        intervalWeeks: { type: integer, minimum: 1 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
+    TripOccurrence:
+      type: object
+      required: [id, tripId, startAt, endAt, availableSeats]
+      properties:
+        id: { type: integer, readOnly: true }
+        tripId: { type: integer, readOnly: true }
+        recurrenceRuleId: { type: [integer, 'null'], readOnly: true }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        availableSeats:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: offeredSeats de la sortie moins les places déjà réservées
+    TripOccurrenceInput:
+      type: object
+      required: [startAt, endAt]
+      properties:
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+    Booking:
+      type: object
+      required: [id, userId, occurrenceId, seatCount, totalPrice]
+      properties:
+        id: { type: integer, readOnly: true }
+        userId: { type: integer, readOnly: true }
+        occurrenceId: { type: integer }
+        seatCount: { type: integer, minimum: 1 }
+        totalPrice: { type: number, minimum: 0, readOnly: true }
+    BookingInput:
+      type: object
+      required: [occurrenceId, seatCount]
+      properties:
+        occurrenceId: { type: integer, minimum: 1 }
+        seatCount: { type: integer, minimum: 1 }
+    BookingUpdate:
+      type: object
+      required: [seatCount]
+      properties:
+        seatCount: { type: integer, minimum: 1 }
+    FishingJournalEntry:
+      type: object
+      required: [id, userId, fishName, lengthCm, weightKg, location, caughtOn, released]
+      properties:
+        id: { type: integer, readOnly: true }
+        userId: { type: integer, readOnly: true }
+        fishName: { type: string }
+        photoUrl: { type: [string, 'null'], format: uri }
+        comment: { type: [string, 'null'] }
+        lengthCm: { type: number, minimum: 0 }
+        weightKg: { type: number, minimum: 0 }
+        location: { type: string }
+        caughtOn: { type: string, format: date }
+        released: { type: boolean }
+    FishingJournalEntryInput:
+      type: object
+      required: [fishName, lengthCm, weightKg, location, caughtOn, released]
+      properties:
+        fishName: { type: string, minLength: 1 }
+        photoUrl: { type: [string, 'null'], format: uri }
+        comment: { type: [string, 'null'] }
+        lengthCm: { type: number, minimum: 0 }
+        weightKg: { type: number, minimum: 0 }
+        location: { type: string }
+        caughtOn: { type: string, format: date }
+        released: { type: boolean }
+    FishingJournalEntryUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        fishName: { type: string, minLength: 1 }
+        photoUrl: { type: [string, 'null'], format: uri }
+        comment: { type: [string, 'null'] }
+        lengthCm: { type: number, minimum: 0 }
+        weightKg: { type: number, minimum: 0 }
+        location: { type: string }
+        caughtOn: { type: string, format: date }
+        released: { type: boolean }
+    PageInfo:
+      type: object
+      required: [page, perPage, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        perPage: { type: integer, minimum: 10, maximum: 25 }
+        total: { type: integer, minimum: 0 }
+    PublicUserList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/PublicUser' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    BoatList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Boat' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    EquipmentList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Equipment' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    FishingTripList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/FishingTrip' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    TripOccurrenceList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/TripOccurrence' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    BookingList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Booking' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    FishingJournalEntryList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/FishingJournalEntry' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }

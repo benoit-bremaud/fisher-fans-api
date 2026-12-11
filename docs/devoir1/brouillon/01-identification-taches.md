@@ -1,5 +1,7 @@
 # Fisher Fans — Devoir 1 (version 2)
 
+> **Archive historique — brouillon du devoir 1 (20 novembre 2026).** Ce document n'est plus à jour et certaines règles qu'il présente comme définitives ont été remplacées. Décisions en vigueur : [`DEVOIR2_QUESTION.md`](../../devoir2/DEVOIR2_QUESTION.md) ; modèle actuel : [`class-diagram.md`](../../class-diagram.md) ; index : [devoir 1](../../devoir1/README.md).
+
 ## 1. Identification des tâches à réaliser
 
 **Méthode :** respecter BF1–BF27, BN1–BN8 et les annexes sans modifier les règles de permis, de propriété ou d'organisation actées par le groupe. La création d'une sortie nécessite un bateau possédé par l'organisateur (BF26) ; la création du bateau requiert un permis renseigné (BF27).

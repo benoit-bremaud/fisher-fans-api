@@ -1,172 +1,179 @@
 classDiagram
     direction TB
 
-    %% =========================================================
-    %% Fisher Fans : diagramme de classes UML (modèle métier)
-    %% Source de vérité : docs/class-diagram.md (hypothèses, ambiguïtés)
-    %% [PK] = identifiant ; les clés étrangères sont indiquées entre
-    %% parenthèses sur le libellé des associations (aide au mapping).
-    %% <<proposition>> = classe ajoutée par rapport aux annexes du CDC.
-    %% =========================================================
+    %% Fisher Fans : diagramme de classes UML conceptuel (V3, aligné sur le devoir 2)
+    %% Règles métier, choix de modélisation et points ouverts : docs/class-diagram.md
+    %% Décisions de référence : docs/devoir2/DEVOIR2_QUESTION.md
+    %% [PK] identifiant ; [0..1] attribut facultatif ; /attribut attribut dérivé (non stocké)
 
-    class Utilisateur {
-        Long id [PK]
-        String nom
-        String prenom
-        Date dateNaissance
-        String email [unique]
-        String telephone
-        String adresse
-        String codePostal
-        String ville
-        String[1..*] langues
-        String avatarUrl [0..1]
-        String numeroPermis [0..1]
-        String numeroAssurance [0..1]
-        StatutUtilisateur statut
-        DateTime anonymiseLe [0..1]
+    class User {
+        int id [PK]
+        string firstName
+        string lastName
+        date birthDate
+        string email [unique]
+        string phone
+        string address
+        string postalCode
+        string city
+        string[1..*] languages
+        string avatarUrl [0..1]
+        string licenseNumber [0..1]
+        string insuranceNumber [0..1]
+        datetime anonymizedAt [0..1]
     }
 
-    class ProfilProfessionnel {
-        <<proposition>>
-        Long id [PK]
-        String nomSociete
-        TypeActivite typeActivite
-        String numeroSiret
-        String numeroRegistreCommerce
+    class ProfessionalUser {
+        string companyName
+        ActivityType activityType
+        string siretNumber
+        string commercialRegisterNumber
     }
 
-    class Bateau {
-        Long id [PK]
-        String nom
-        String description
-        String marque
-        Integer anneeFabrication
-        String photoUrl [0..1]
-        TypePermis typePermisRequis
-        TypeBateau typeBateau
-        Equipement[0..*] equipements
-        Decimal montantCaution
-        Integer capacitePassagersMax
-        Integer nombreCouchages
-        String portAttache
-        Decimal latitude
-        Decimal longitude
-        Motorisation motorisation
-        Integer puissanceCv [0..1]
+    class Boat {
+        int id [PK]
+        string name
+        string description
+        string brand
+        int manufactureYear
+        BoatType boatType
+        LicenseType requiredLicense [0..1]
+        decimal depositAmount
+        int maxPassengers
+        int berthCount
+        EngineType engineType
+        decimal enginePowerHp [0..1]
     }
 
-    class Sortie {
-        Long id [PK]
-        String titre
-        String informationsPratiques
-        TypeSortie typeSortie
-        TypeTarif typeTarif
-        Decimal prix
-        Integer nombrePassagersProposes
+    class Location {
+        <<valueObject>>
+        string name
+        decimal latitude
+        decimal longitude
     }
 
-    class OccurrenceSortie {
-        <<proposition>>
-        Long id [PK]
-        DateTime dateHeureDebut
-        DateTime dateHeureFin
-        Integer /placesRestantes
+    class BoatPhoto {
+        int id [PK]
+        string url
+        int displayOrder
     }
 
-    class Reservation {
-        Long id [PK]
-        Integer nombrePlaces
-        Decimal prixTotal
+    class Equipment {
+        int id [PK]
+        string name
+        string description [0..1]
     }
 
-    class CarnetPeche {
-        Long id [PK]
-        Integer /nombrePages
+    class FishingTrip {
+        int id [PK]
+        string title
+        string practicalInfo
+        TripType tripType
+        PricingType pricingType
+        decimal price
+        int offeredSeats
     }
 
-    class PageCarnet {
-        Long id [PK]
-        String nomPoisson
-        String photoUrl [0..1]
-        String commentaire [0..1]
-        Decimal tailleCm
-        Decimal poidsKg
-        String lieuPeche
-        Date datePeche
-        Boolean relache
+    class RecurrenceRule {
+        int id [PK]
+        DayOfWeek dayOfWeek
+        int intervalWeeks
+        date startDate
+        date endDate
+        time startTime
+        time endTime
     }
 
-    %% ---------------- Associations ----------------
-    Utilisateur "1" *-- "0..1" ProfilProfessionnel : est complété par (utilisateur_id)
-    Utilisateur "1" --> "0..*" Bateau : possède (proprietaire_id)
-    Utilisateur "1" --> "0..*" Sortie : organise et pilote (organisateur_id)
-    Sortie "0..*" --> "1" Bateau : utilise (bateau_id)
-    Sortie "1" *-- "1..*" OccurrenceSortie : est planifiée en (sortie_id)
-    Reservation "0..*" --> "1" OccurrenceSortie : porte sur (occurrence_sortie_id)
-    Reservation "0..*" --> "1" Utilisateur : est effectuée par (utilisateur_id)
-    Utilisateur "1" *-- "0..1" CarnetPeche : tient (proprietaire_id)
-    CarnetPeche "1" *-- "0..*" PageCarnet : contient (carnet_peche_id)
+    class TripOccurrence {
+        int id [PK]
+        datetime startAt
+        datetime endAt
+        int /availableSeats
+    }
 
-    %% ---------------- Contraintes principales ----------------
-    note for Sortie "C1 (BF26) : organisateur = bateau.proprietaire<br>C2 : nombrePassagersProposes <= bateau.capacitePassagersMax<br>C3 : JOURNALIERE => 1 occurrence ; RECURRENTE => 1..* occurrences"
-    note for Bateau "C4 (BF27) : creation interdite si proprietaire.numeroPermis absent<br>C5 (convention equipe) : 0 <= capacitePassagersMax <= 11<br>(capitaine exclu, 12 personnes max a bord)"
-    note for Reservation "C6 : somme des nombrePlaces par occurrence <= sortie.nombrePassagersProposes<br>C7 : prixTotal = prix x nombrePlaces si PAR_PERSONNE (GLOBAL : a clarifier)"
+    class Booking {
+        int id [PK]
+        int seatCount
+        decimal totalPrice
+    }
 
-    %% ---------------- Énumérations ----------------
-    class StatutUtilisateur {
+    class FishingJournalEntry {
+        int id [PK]
+        string fishName
+        string photoUrl [0..1]
+        string comment [0..1]
+        decimal lengthCm
+        decimal weightKg
+        string location
+        date caughtOn
+        bool released
+    }
+
+    User <|-- ProfessionalUser
+    User "1" --> "0..*" Boat : owns
+    Boat "1" *-- "1" Location : home port
+    Boat "1" *-- "0..*" BoatPhoto : has
+    Boat "0..*" --> "0..*" Equipment : equipped with
+    User "0..1" --> "0..*" Equipment : creates
+    User "1" --> "0..*" FishingTrip : organizes
+    FishingTrip "0..*" --> "1" Boat : uses
+    FishingTrip "1" *-- "0..*" RecurrenceRule : defines
+    FishingTrip "1" *-- "0..*" TripOccurrence : schedules
+    RecurrenceRule "0..1" --> "0..*" TripOccurrence : generates
+    Booking "0..*" --> "1" TripOccurrence : targets
+    User "1" --> "0..*" Booking : makes
+    User "1" *-- "0..*" FishingJournalEntry : logs
+
+    class ActivityType {
         <<enumeration>>
-        PARTICULIER
-        PROFESSIONNEL
+        RENTAL
+        FISHING_GUIDE
     }
 
-    class TypeActivite {
-        <<enumeration>>
-        LOCATION
-        GUIDE_DE_PECHE
-    }
-
-    class TypePermis {
-        <<enumeration>>
-        COTIER
-        FLUVIAL
-    }
-
-    class TypeBateau {
+    class BoatType {
         <<enumeration>>
         OPEN
-        CABINE
+        CABIN
         CATAMARAN
-        VOILIER
+        SAILBOAT
         JET_SKI
         CANOE
+        KAYAK
     }
 
-    class Equipement {
+    class LicenseType {
         <<enumeration>>
-        SONDEUR
-        VIVIER
-        ECHELLE
-        GPS
-        PORTE_CANNES
-        RADIO_VHF
+        COASTAL
+        RIVER
     }
 
-    class Motorisation {
+    class EngineType {
         <<enumeration>>
         DIESEL
-        ESSENCE
-        AUCUNE
+        GASOLINE
+        ELECTRIC
+        NONE
     }
 
-    class TypeSortie {
+    class TripType {
         <<enumeration>>
-        JOURNALIERE
-        RECURRENTE
+        DAILY
+        RECURRING
     }
 
-    class TypeTarif {
+    class PricingType {
         <<enumeration>>
         GLOBAL
-        PAR_PERSONNE
+        PER_PERSON
+    }
+
+    class DayOfWeek {
+        <<enumeration>>
+        MONDAY
+        TUESDAY
+        WEDNESDAY
+        THURSDAY
+        FRIDAY
+        SATURDAY
+        SUNDAY
     }
