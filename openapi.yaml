@@ -13,8 +13,14 @@ info:
     réservations et carnet de pêche, avec leurs paramètres de chemin et de
     recherche, corps de requête, réponses JSON, erreurs et schémas
     réutilisables. Toutes les routes sont privées (JWT transmis en Bearer
-    Token) sauf l'inscription et la connexion. Les listes sont paginées de 10
-    à 25 éléments. Les erreurs suivent un format JSON commun (code, message).
+    Token) sauf l'inscription et la connexion. L'API est servie
+    exclusivement en HTTPS (BN3). Les listes sont paginées de 10 à 25
+    éléments. Les erreurs suivent un format JSON commun (code, message). Les
+    propriétés en lecture seule (identifiants, propriétaire, organisateur,
+    totalPrice, availableSeats) sont fixées par le serveur ; un corps de
+    requête contenant une propriété inconnue est refusé (422). Les ressources
+    d'un utilisateur (BF19) se listent par /users/{userId}/boats,
+    /fishing-trips, /bookings et /journal-entries.
     La location autonome de bateaux est hors périmètre (Q17). Les points
     encore ouverts (filtres et bounding box : Q5 ; types de bateaux et
     motorisations supplémentaires : Q13) sont signalés dans les opérations
@@ -30,7 +36,7 @@ tags:
   - name: Authentication
     description: Inscription et connexion
   - name: Users
-    description: Gestion des utilisateurs et de leurs ressources
+    description: Comptes, profils publics et privés
   - name: Boats
     description: Gestion et recherche des embarcations et de leurs photos
   - name: Equipment
@@ -46,8 +52,9 @@ tags:
     description: Réservations de places
   - name: FishingJournal
     description: >-
-      Carnet de pêche global, unique par utilisateur : ses pages (captures)
-      sont indépendantes des sorties (Q16)
+      Carnet de pêche global, unique par utilisateur et existant dès la
+      création du compte (BF7) : ses pages (captures) sont indépendantes des
+      sorties (Q16)
 
 paths:
   # ---------------------------------------------------------------------------
@@ -302,8 +309,11 @@ paths:
 
   /users/{userId}/boats:
     get:
-      tags: [Users, Boats]
+      tags: [Boats]
       summary: Lister les bateaux d'un utilisateur
+      description: >-
+        BF19. Point d'accès unique pour les bateaux d'un propriétaire ;
+        GET /boats sert à la recherche multicritère.
       operationId: listUserBoats
       parameters:
         - $ref: '#/components/parameters/UserId'
@@ -322,8 +332,11 @@ paths:
 
   /users/{userId}/fishing-trips:
     get:
-      tags: [Users, FishingTrips]
+      tags: [FishingTrips]
       summary: Lister les sorties organisées par un utilisateur
+      description: >-
+        BF19. Point d'accès unique pour les sorties d'un organisateur ;
+        GET /fishing-trips sert à la recherche multicritère.
       operationId: listUserFishingTrips
       parameters:
         - $ref: '#/components/parameters/UserId'
@@ -342,9 +355,11 @@ paths:
 
   /users/{userId}/bookings:
     get:
-      tags: [Users, Bookings]
+      tags: [Bookings]
       summary: Lister les réservations d'un utilisateur
-      description: Accessible uniquement au titulaire du compte.
+      description: >-
+        BF19. Accessible uniquement au titulaire du compte (403 sinon). Point
+        d'accès unique pour les réservations d'un utilisateur.
       operationId: listUserBookings
       parameters:
         - $ref: '#/components/parameters/UserId'
@@ -442,7 +457,11 @@ paths:
                     photos: []
                 pagination: { page: 1, perPage: 20, total: 1 }
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: Bounding box incomplète ou incohérente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: INVALID_BOUNDING_BOX, message: Bounding box invalide. }
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
@@ -564,7 +583,17 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          description: Utilisateur non propriétaire du bateau, ou permis absent alors que la nouvelle motorisation l'exige (Q3)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              examples:
+                notOwner:
+                  summary: Utilisateur non propriétaire
+                  value: { code: FORBIDDEN, message: Accès refusé. }
+                licenseRequired:
+                  summary: Permis requis par la nouvelle motorisation
+                  value: { code: LICENSE_REQUIRED, message: Un permis bateau est requis pour enregistrer ce bateau. }
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -598,17 +627,20 @@ paths:
       tags: [Boats]
       summary: Lister les photos d'un bateau
       operationId: listBoatPhotos
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
       responses:
         '200':
           description: Photos triées par displayOrder
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/BoatPhoto' }
+              schema: { $ref: '#/components/schemas/BoatPhotoList' }
               example:
-                - { id: 4, url: 'https://images.example/boats/8-1.jpg', displayOrder: 0 }
-                - { id: 5, url: 'https://images.example/boats/8-2.jpg', displayOrder: 1 }
+                data:
+                  - { id: 4, url: 'https://images.example/boats/8-1.jpg', displayOrder: 0 }
+                  - { id: 5, url: 'https://images.example/boats/8-2.jpg', displayOrder: 1 }
+                pagination: { page: 1, perPage: 20, total: 2 }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -617,7 +649,7 @@ paths:
       tags: [Boats]
       summary: Ajouter une photo à un bateau
       description: Réservé au propriétaire du bateau. Un bateau peut avoir plusieurs photos (Q12).
-      operationId: addBoatPhoto
+      operationId: createBoatPhoto
       requestBody:
         required: true
         content:
@@ -798,10 +830,6 @@ paths:
           in: query
           schema: { type: integer, minimum: 1 }
           example: 8
-        - name: organizerId
-          in: query
-          schema: { type: integer, minimum: 1 }
-          example: 12
         - name: homePort
           in: query
           description: Port d'attache du bateau utilisé
@@ -927,8 +955,12 @@ paths:
       tags: [FishingTrips]
       summary: Modifier une sortie
       description: >-
-        Réservé à l'organisateur. Le nombre de places offertes ne peut pas
-        descendre sous le nombre de places déjà réservées (409).
+        Réservé à l'organisateur. Seuls le titre, les informations pratiques,
+        le prix et le nombre de places sont modifiables. offeredSeats ne peut
+        ni dépasser maxPassengers du bateau (422), ni descendre sous le nombre
+        de places déjà réservées sur une occurrence (409). Un changement de
+        prix ne modifie pas le totalPrice des réservations existantes, calculé
+        lors de la réservation (Q9).
       operationId: updateFishingTrip
       requestBody:
         required: true
@@ -952,7 +984,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: Places offertes inférieures aux places déjà réservées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: OFFERED_SEATS_BELOW_BOOKED, message: Des places déjà réservées dépassent le nouveau nombre de places. }
         '422':
           $ref: '#/components/responses/ValidationError'
     delete:
@@ -969,7 +1005,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: La sortie a des occurrences futures réservées
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: TRIP_HAS_BOOKINGS, message: Cette sortie possède des réservations à venir. }
 
   # ---------------------------------------------------------------------------
   # Règles de récurrence et occurrences
@@ -981,23 +1021,26 @@ paths:
       tags: [Occurrences]
       summary: Lister les règles de récurrence d'une sortie
       operationId: listRecurrenceRules
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
       responses:
         '200':
           description: Règles de la sortie
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/RecurrenceRule' }
+              schema: { $ref: '#/components/schemas/RecurrenceRuleList' }
               example:
-                - id: 4
-                  tripId: 21
-                  dayOfWeek: SATURDAY
-                  intervalWeeks: 1
-                  startDate: '2027-02-01'
-                  endDate: '2027-03-31'
-                  startTime: '08:00'
-                  endTime: '12:00'
+                data:
+                  - id: 4
+                    tripId: 21
+                    dayOfWeek: SATURDAY
+                    intervalWeeks: 1
+                    startDate: '2027-02-01'
+                    endDate: '2027-03-31'
+                    startTime: '08:00'
+                    endTime: '12:00'
+                pagination: { page: 1, perPage: 20, total: 1 }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1240,15 +1283,12 @@ paths:
       tags: [Bookings]
       summary: Rechercher des réservations
       description: >-
-        Un utilisateur ne voit que ses propres réservations et celles des
-        occurrences des sorties qu'il organise ; filtrer sur un autre
-        utilisateur renvoie 403.
+        BF23. Renvoie les réservations visibles par l'utilisateur authentifié :
+        les siennes et celles des occurrences des sorties qu'il organise. Les
+        filtres s'appliquent à cet ensemble. Pour les seules réservations d'un
+        utilisateur, utiliser GET /users/{userId}/bookings.
       operationId: listBookings
       parameters:
-        - name: userId
-          in: query
-          schema: { type: integer, minimum: 1 }
-          example: 12
         - name: tripId
           in: query
           schema: { type: integer, minimum: 1 }
@@ -1271,8 +1311,6 @@ paths:
                 pagination: { page: 1, perPage: 20, total: 1 }
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
     post:
       tags: [Bookings]
       summary: Réserver plusieurs places sur une occurrence
@@ -1449,6 +1487,8 @@ paths:
                     caughtOn: '2027-02-20'
                     released: true
                 pagination: { page: 1, perPage: 20, total: 1 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1665,11 +1705,11 @@ components:
           schema: { $ref: '#/components/schemas/ApiError' }
           example: { code: NOT_FOUND, message: Ressource introuvable. }
     BadRequest:
-      description: Paramètres de recherche incohérents
+      description: Paramètres de recherche incohérents (par exemple from postérieur à to)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
-          example: { code: INVALID_BOUNDING_BOX, message: Bounding box invalide. }
+          example: { code: INVALID_SEARCH_PARAMETERS, message: Paramètres de recherche incohérents. }
     ValidationError:
       description: Données de requête invalides
       content:
@@ -1680,12 +1720,6 @@ components:
             message: Données invalides.
             details:
               - { field: seatCount, message: Doit être supérieur ou égal à 1. }
-    Conflict:
-      description: Conflit avec l'état actuel de la ressource (par exemple des réservations existantes)
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-          example: { code: CONFLICT, message: Opération incompatible avec les réservations existantes. }
 
   examples:
     UserExample:
@@ -1812,11 +1846,14 @@ components:
             properties:
               field: { type: string }
               message: { type: string }
+
+    # --- Types partagés ------------------------------------------------------
     UserType:
       type: string
       enum: [INDIVIDUAL, PROFESSIONAL]
     ActivityType:
       type: string
+      description: Activité d'un professionnel (annexe 1). RENTAL désigne un loueur, pas une fonctionnalité de location (abandonnée, Q17).
       enum: [RENTAL, FISHING_GUIDE]
     BoatType:
       type: string
@@ -1840,16 +1877,44 @@ components:
     DayOfWeek:
       type: string
       enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+    Amount:
+      type: number
+      minimum: 0
+      multipleOf: 0.01
+      description: Montant en euros, au centime
+    LocalTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      description: >-
+        Heure locale (HH:MM), sans fuseau horaire. Le fuseau utilisé pour
+        produire startAt et endAt des occurrences sera fixé à l'implémentation.
+      example: '08:00'
     Location:
       type: object
       additionalProperties: false
+      description: Port d'attache et coordonnées WGS 84, utilisés par la recherche par bounding box (BF24)
       required: [name, latitude, longitude]
       properties:
-        name: { type: string, example: Nice }
+        name: { type: string, minLength: 1, example: Nice }
         latitude: { type: number, format: double, minimum: -90, maximum: 90, example: 43.695 }
         longitude: { type: number, format: double, minimum: -180, maximum: 180, example: 7.285 }
+    LanguageList:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: { type: string, pattern: '^[a-z]{2}$' }
+      example: [fr, en]
+    LicenseNumber:
+      type: [string, 'null']
+      pattern: '^[0-9]{8}$'
+      description: Numéro de permis bateau, 8 chiffres (annexe 1)
+    InsuranceNumber:
+      type: [string, 'null']
+      pattern: '^[A-Za-z0-9]{12}$'
+      description: Numéro d'assurance, 12 caractères (annexe 1)
     ProfessionalDetails:
       type: object
+      additionalProperties: false
       description: Informations spécifiques à un utilisateur professionnel (ProfessionalUser)
       required: [companyName, activityType, siretNumber, commercialRegisterNumber]
       properties:
@@ -1860,22 +1925,26 @@ components:
           pattern: '^[0-9]{14}$'
           description: Format contrôlé (14 chiffres), sans vérification externe en V1 (Q14)
         commercialRegisterNumber: { type: string, minLength: 1 }
-    LanguageList:
-      type: array
-      minItems: 1
-      uniqueItems: true
-      items: { type: string, pattern: '^[a-z]{2}$' }
-      example: [fr, en]
+    NullableProfessionalDetails:
+      description: Renseigné pour un compte PROFESSIONAL, null pour un compte INDIVIDUAL
+      oneOf:
+        - { $ref: '#/components/schemas/ProfessionalDetails' }
+        - { type: 'null' }
+
+    # --- Utilisateurs --------------------------------------------------------
     User:
       type: object
-      description: Profil complet, visible par son titulaire uniquement
-      required: [id, firstName, lastName, birthDate, email, phone, address, postalCode, city, languages, userType]
+      description: >-
+        Profil complet, renvoyé uniquement à son titulaire. Les champs
+        facultatifs sont toujours présents, avec la valeur null s'ils ne sont
+        pas renseignés.
+      required: [id, firstName, lastName, birthDate, email, phone, address, postalCode, city, languages, userType, avatarUrl, licenseNumber, insuranceNumber, professionalDetails, anonymizedAt]
       properties:
         id: { type: integer, readOnly: true }
         firstName: { type: string }
         lastName: { type: string }
         birthDate: { type: string, format: date }
-        email: { type: string, format: email }
+        email: { type: string, format: email, description: Unique dans l'application }
         phone: { type: string }
         address: { type: string }
         postalCode: { type: string }
@@ -1883,17 +1952,17 @@ components:
         languages: { $ref: '#/components/schemas/LanguageList' }
         userType: { $ref: '#/components/schemas/UserType' }
         avatarUrl: { type: [string, 'null'], format: uri }
-        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
-        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
-        professionalDetails:
-          oneOf:
-            - { $ref: '#/components/schemas/ProfessionalDetails' }
-            - { type: 'null' }
+        licenseNumber: { $ref: '#/components/schemas/LicenseNumber' }
+        insuranceNumber: { $ref: '#/components/schemas/InsuranceNumber' }
+        professionalDetails: { $ref: '#/components/schemas/NullableProfessionalDetails' }
         anonymizedAt: { type: [string, 'null'], format: date-time, readOnly: true }
     PublicUser:
       type: object
-      description: Profil public (sans données personnelles de contact)
-      required: [id, firstName, lastName, city, languages, userType]
+      description: >-
+        Profil public : ni e-mail, ni téléphone, ni adresse, ni date de
+        naissance, ni numéros de permis, d'assurance ou de SIRET.
+        companyName et activityType ne figurent que pour les professionnels.
+      required: [id, firstName, lastName, city, languages, userType, avatarUrl]
       properties:
         id: { type: integer, readOnly: true }
         firstName: { type: string }
@@ -1902,10 +1971,11 @@ components:
         languages: { $ref: '#/components/schemas/LanguageList' }
         userType: { $ref: '#/components/schemas/UserType' }
         avatarUrl: { type: [string, 'null'], format: uri }
-        companyName: { type: string, description: Professionnels uniquement }
+        companyName: { type: string }
         activityType: { $ref: '#/components/schemas/ActivityType' }
     UserRegistration:
       type: object
+      additionalProperties: false
       description: Les professionnels doivent fournir professionalDetails.
       required: [firstName, lastName, birthDate, email, password, phone, address, postalCode, city, languages, userType]
       properties:
@@ -1920,12 +1990,10 @@ components:
         city: { type: string }
         languages: { $ref: '#/components/schemas/LanguageList' }
         userType: { $ref: '#/components/schemas/UserType' }
-        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
-        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
-        professionalDetails:
-          oneOf:
-            - { $ref: '#/components/schemas/ProfessionalDetails' }
-            - { type: 'null' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        licenseNumber: { $ref: '#/components/schemas/LicenseNumber' }
+        insuranceNumber: { $ref: '#/components/schemas/InsuranceNumber' }
+        professionalDetails: { $ref: '#/components/schemas/NullableProfessionalDetails' }
       if:
         required: [userType]
         properties:
@@ -1936,6 +2004,11 @@ components:
           professionalDetails: { $ref: '#/components/schemas/ProfessionalDetails' }
     UserUpdate:
       type: object
+      additionalProperties: false
+      description: >-
+        Champs modifiables du profil. professionalDetails n'est accepté que
+        pour un compte PROFESSIONAL (422 sinon). Le type de compte (userType)
+        et la date de naissance ne sont pas modifiables par cette opération.
       minProperties: 1
       properties:
         firstName: { type: string, minLength: 1 }
@@ -1947,14 +2020,12 @@ components:
         city: { type: string }
         languages: { $ref: '#/components/schemas/LanguageList' }
         avatarUrl: { type: [string, 'null'], format: uri }
-        licenseNumber: { type: [string, 'null'], pattern: '^[0-9]{8}$' }
-        insuranceNumber: { type: [string, 'null'], pattern: '^[A-Za-z0-9]{12}$' }
-        professionalDetails:
-          oneOf:
-            - { $ref: '#/components/schemas/ProfessionalDetails' }
-            - { type: 'null' }
+        licenseNumber: { $ref: '#/components/schemas/LicenseNumber' }
+        insuranceNumber: { $ref: '#/components/schemas/InsuranceNumber' }
+        professionalDetails: { $ref: '#/components/schemas/NullableProfessionalDetails' }
     LoginRequest:
       type: object
+      additionalProperties: false
       required: [email, password]
       properties:
         email: { type: string, format: email }
@@ -1963,25 +2034,28 @@ components:
       type: object
       required: [accessToken, tokenType]
       properties:
-        accessToken: { type: string }
+        accessToken: { type: string, description: JWT signé }
         tokenType: { type: string, const: Bearer }
         expiresIn: { type: integer, description: Durée de validité en secondes }
+
+    # --- Bateaux, photos et équipements --------------------------------------
     BoatPhoto:
       type: object
       required: [id, url, displayOrder]
       properties:
         id: { type: integer, readOnly: true }
-        url: { type: string, format: uri }
+        url: { type: string, format: uri, description: URL de l'image ; l'envoi de fichiers n'est pas couvert par ce contrat }
         displayOrder: { type: integer, minimum: 0 }
     BoatPhotoInput:
       type: object
+      additionalProperties: false
       required: [url]
       properties:
         url: { type: string, format: uri }
         displayOrder: { type: integer, minimum: 0, default: 0 }
     Equipment:
       type: object
-      required: [id, name]
+      required: [id, name, description, createdByUserId]
       properties:
         id: { type: integer, readOnly: true }
         name: { type: string }
@@ -1992,12 +2066,14 @@ components:
           description: Créateur d'un équipement personnalisé ; null pour un équipement standard de l'annexe 2
     EquipmentInput:
       type: object
+      additionalProperties: false
       required: [name]
       properties:
         name: { type: string, minLength: 1 }
         description: { type: [string, 'null'] }
     EquipmentUpdate:
       type: object
+      additionalProperties: false
       minProperties: 1
       properties:
         name: { type: string, minLength: 1 }
@@ -2011,22 +2087,24 @@ components:
       type: [number, 'null']
       minimum: 0
       description: >-
-        Puissance du moteur en CV (annexe 2) ; null si engineType vaut NONE.
-        Décimale pour représenter les petits moteurs (9,9 CV) et le seuil
-        réglementaire d'environ 6 CV (4,5 kW) utilisé pour le permis (Q3).
+        Puissance du moteur en CV (annexe 2) ; null si engineType vaut NONE,
+        obligatoire sinon, car la règle de permis en dépend (Q3). Décimale pour
+        représenter les petits moteurs (9,9 CV) et le seuil réglementaire
+        d'environ 6 CV (4,5 kW).
     Boat:
       type: object
-      required: [id, ownerId, name, brand, manufactureYear, boatType, depositAmount, maxPassengers, berthCount, homePort, engineType, equipment, photos]
+      description: Les champs facultatifs sont toujours présents, avec la valeur null s'ils ne sont pas renseignés.
+      required: [id, ownerId, name, description, brand, manufactureYear, boatType, requiredLicense, depositAmount, maxPassengers, berthCount, homePort, engineType, enginePowerHp, equipment, photos]
       properties:
         id: { type: integer, readOnly: true }
-        ownerId: { type: integer, readOnly: true }
+        ownerId: { type: integer, readOnly: true, description: "Propriétaire : l'utilisateur qui a enregistré le bateau" }
         name: { type: string }
-        description: { type: string }
+        description: { type: [string, 'null'] }
         brand: { type: string }
         manufactureYear: { type: integer, minimum: 1900 }
         boatType: { $ref: '#/components/schemas/BoatType' }
         requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
-        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        depositAmount: { $ref: '#/components/schemas/Amount' }
         maxPassengers: { type: integer, minimum: 1 }
         berthCount: { type: integer, minimum: 0 }
         homePort: { $ref: '#/components/schemas/Location' }
@@ -2040,15 +2118,16 @@ components:
           items: { $ref: '#/components/schemas/BoatPhoto' }
     BoatInput:
       type: object
+      additionalProperties: false
       required: [name, brand, manufactureYear, boatType, depositAmount, maxPassengers, berthCount, homePort, engineType]
       properties:
         name: { type: string, minLength: 1 }
-        description: { type: string }
-        brand: { type: string }
+        description: { type: [string, 'null'] }
+        brand: { type: string, minLength: 1 }
         manufactureYear: { type: integer, minimum: 1900 }
         boatType: { $ref: '#/components/schemas/BoatType' }
         requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
-        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        depositAmount: { $ref: '#/components/schemas/Amount' }
         maxPassengers: { type: integer, minimum: 1 }
         berthCount: { type: integer, minimum: 0 }
         homePort: { $ref: '#/components/schemas/Location' }
@@ -2057,15 +2136,34 @@ components:
         equipmentIds:
           type: array
           uniqueItems: true
+          description: Équipements standard ou personnalisés ; un même équipement peut équiper plusieurs bateaux
           items: { type: integer, minimum: 1 }
+      if:
+        required: [engineType]
+        properties:
+          engineType: { const: NONE }
+      then:
+        properties:
+          enginePowerHp: { type: 'null' }
+      else:
+        required: [enginePowerHp]
+        properties:
+          enginePowerHp: { type: number }
     BoatUpdate:
       type: object
+      additionalProperties: false
+      description: >-
+        Champs modifiables. Les mêmes contrôles qu'à la création s'appliquent à
+        l'état obtenu après modification (motorisation et puissance, permis).
       minProperties: 1
       properties:
         name: { type: string, minLength: 1 }
-        description: { type: string }
+        description: { type: [string, 'null'] }
+        brand: { type: string, minLength: 1 }
+        manufactureYear: { type: integer, minimum: 1900 }
+        boatType: { $ref: '#/components/schemas/BoatType' }
         requiredLicense: { $ref: '#/components/schemas/RequiredLicense' }
-        depositAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+        depositAmount: { $ref: '#/components/schemas/Amount' }
         maxPassengers: { type: integer, minimum: 1 }
         berthCount: { type: integer, minimum: 0 }
         homePort: { $ref: '#/components/schemas/Location' }
@@ -2075,6 +2173,8 @@ components:
           type: array
           uniqueItems: true
           items: { type: integer, minimum: 1 }
+
+    # --- Sorties, récurrences et occurrences ---------------------------------
     FishingTrip:
       type: object
       required: [id, organizerId, boatId, title, practicalInfo, tripType, pricingType, price, offeredSeats]
@@ -2089,13 +2189,14 @@ components:
         practicalInfo: { type: string }
         tripType: { $ref: '#/components/schemas/TripType' }
         pricingType: { $ref: '#/components/schemas/PricingType' }
-        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        price: { $ref: '#/components/schemas/Amount' }
         offeredSeats:
           type: integer
           minimum: 1
           description: Places proposées par l'organisateur pour chaque occurrence, au plus maxPassengers du bateau (Q10)
     FishingTripInput:
       type: object
+      additionalProperties: false
       required: [boatId, title, practicalInfo, tripType, pricingType, price, offeredSeats]
       properties:
         boatId: { type: integer, minimum: 1 }
@@ -2103,41 +2204,47 @@ components:
         practicalInfo: { type: string }
         tripType: { $ref: '#/components/schemas/TripType' }
         pricingType: { $ref: '#/components/schemas/PricingType' }
-        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        price: { $ref: '#/components/schemas/Amount' }
         offeredSeats: { type: integer, minimum: 1 }
     FishingTripUpdate:
       type: object
+      additionalProperties: false
+      description: >-
+        Seuls ces champs sont modifiables en V1 ; le bateau, le type de sortie
+        et le type de tarif sont fixés à la création.
       minProperties: 1
       properties:
         title: { type: string, minLength: 1 }
         practicalInfo: { type: string }
-        price: { type: number, minimum: 0, multipleOf: 0.01 }
+        price: { $ref: '#/components/schemas/Amount' }
         offeredSeats: { type: integer, minimum: 1 }
-    LocalTime:
-      type: string
-      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-      description: Heure locale du port d'attache (HH:MM), sans fuseau horaire
-      example: '08:00'
     RecurrenceRule:
-      allOf:
-        - { $ref: '#/components/schemas/RecurrenceRuleInput' }
-        - type: object
-          required: [id, tripId]
-          properties:
-            id: { type: integer, readOnly: true }
-            tripId: { type: integer, readOnly: true }
-    RecurrenceRuleInput:
       type: object
-      required: [dayOfWeek, intervalWeeks, startDate, endDate, startTime, endTime]
+      required: [id, tripId, dayOfWeek, intervalWeeks, startDate, endDate, startTime, endTime]
       properties:
+        id: { type: integer, readOnly: true }
+        tripId: { type: integer, readOnly: true }
         dayOfWeek: { $ref: '#/components/schemas/DayOfWeek' }
         intervalWeeks: { type: integer, minimum: 1 }
         startDate: { type: string, format: date }
         endDate: { type: string, format: date }
         startTime: { $ref: '#/components/schemas/LocalTime' }
         endTime: { $ref: '#/components/schemas/LocalTime' }
+    RecurrenceRuleInput:
+      type: object
+      additionalProperties: false
+      description: endDate doit être postérieure ou égale à startDate et endTime postérieure à startTime (422 sinon).
+      required: [dayOfWeek, intervalWeeks, startDate, endDate, startTime, endTime]
+      properties:
+        dayOfWeek: { $ref: '#/components/schemas/DayOfWeek' }
+        intervalWeeks: { type: integer, minimum: 1, description: '1 : chaque semaine ; 2 : une semaine sur deux' }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        startTime: { $ref: '#/components/schemas/LocalTime' }
+        endTime: { $ref: '#/components/schemas/LocalTime' }
     RecurrenceRuleUpdate:
       type: object
+      additionalProperties: false
       minProperties: 1
       properties:
         dayOfWeek: { $ref: '#/components/schemas/DayOfWeek' }
@@ -2148,12 +2255,16 @@ components:
         endTime: { $ref: '#/components/schemas/LocalTime' }
     TripOccurrence:
       type: object
-      required: [id, tripId, startAt, endAt, availableSeats]
+      description: Date concrète d'une sortie ; c'est l'objet visé par une réservation.
+      required: [id, tripId, recurrenceRuleId, startAt, endAt, availableSeats]
       properties:
         id: { type: integer, readOnly: true }
         tripId: { type: integer, readOnly: true }
-        recurrenceRuleId: { type: [integer, 'null'], readOnly: true }
-        startAt: { type: string, format: date-time }
+        recurrenceRuleId:
+          type: [integer, 'null']
+          readOnly: true
+          description: Règle qui a généré l'occurrence ; null pour une date ponctuelle ou si la règle a été supprimée
+        startAt: { type: string, format: date-time, description: Horodatage RFC 3339 avec décalage horaire }
         endAt: { type: string, format: date-time }
         availableSeats:
           type: integer
@@ -2162,36 +2273,48 @@ components:
           description: offeredSeats de la sortie moins les places déjà réservées
     TripOccurrenceInput:
       type: object
+      additionalProperties: false
+      description: endAt doit être postérieur à startAt (422 sinon).
       required: [startAt, endAt]
       properties:
         startAt: { type: string, format: date-time }
         endAt: { type: string, format: date-time }
+
+    # --- Réservations ---------------------------------------------------------
     Booking:
       type: object
       required: [id, userId, occurrenceId, seatCount, totalPrice]
       properties:
         id: { type: integer, readOnly: true }
         userId: { type: integer, readOnly: true }
-        occurrenceId: { type: integer }
+        occurrenceId: { type: integer, readOnly: true }
         seatCount: { type: integer, minimum: 1 }
-        totalPrice: { type: number, minimum: 0, readOnly: true }
+        totalPrice:
+          $ref: '#/components/schemas/Amount'
+          readOnly: true
+          description: Calculé par le serveur lors de la réservation (Q9), jamais fourni par le client
     BookingInput:
       type: object
+      additionalProperties: false
+      description: Le client ne fournit ni userId ni totalPrice ; toute propriété supplémentaire est refusée (422).
       required: [occurrenceId, seatCount]
       properties:
         occurrenceId: { type: integer, minimum: 1 }
         seatCount: { type: integer, minimum: 1 }
     BookingUpdate:
       type: object
+      additionalProperties: false
       required: [seatCount]
       properties:
         seatCount: { type: integer, minimum: 1 }
+
+    # --- Carnet de pêche -------------------------------------------------------
     FishingJournalEntry:
       type: object
-      required: [id, userId, fishName, lengthCm, weightKg, location, caughtOn, released]
+      required: [id, userId, fishName, photoUrl, comment, lengthCm, weightKg, location, caughtOn, released]
       properties:
         id: { type: integer, readOnly: true }
-        userId: { type: integer, readOnly: true }
+        userId: { type: integer, readOnly: true, description: Propriétaire du carnet global (Q16) }
         fishName: { type: string }
         photoUrl: { type: [string, 'null'], format: uri }
         comment: { type: [string, 'null'] }
@@ -2202,6 +2325,7 @@ components:
         released: { type: boolean }
     FishingJournalEntryInput:
       type: object
+      additionalProperties: false
       required: [fishName, lengthCm, weightKg, location, caughtOn, released]
       properties:
         fishName: { type: string, minLength: 1 }
@@ -2209,11 +2333,12 @@ components:
         comment: { type: [string, 'null'] }
         lengthCm: { type: number, minimum: 0 }
         weightKg: { type: number, minimum: 0 }
-        location: { type: string }
+        location: { type: string, minLength: 1 }
         caughtOn: { type: string, format: date }
         released: { type: boolean }
     FishingJournalEntryUpdate:
       type: object
+      additionalProperties: false
       minProperties: 1
       properties:
         fishName: { type: string, minLength: 1 }
@@ -2221,9 +2346,11 @@ components:
         comment: { type: [string, 'null'] }
         lengthCm: { type: number, minimum: 0 }
         weightKg: { type: number, minimum: 0 }
-        location: { type: string }
+        location: { type: string, minLength: 1 }
         caughtOn: { type: string, format: date }
         released: { type: boolean }
+
+    # --- Listes paginées (Q6) ---------------------------------------------------
     PageInfo:
       type: object
       required: [page, perPage, total]
@@ -2247,6 +2374,14 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Boat' }
         pagination: { $ref: '#/components/schemas/PageInfo' }
+    BoatPhotoList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/BoatPhoto' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
     EquipmentList:
       type: object
       required: [data, pagination]
@@ -2262,6 +2397,14 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/FishingTrip' }
+        pagination: { $ref: '#/components/schemas/PageInfo' }
+    RecurrenceRuleList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/RecurrenceRule' }
         pagination: { $ref: '#/components/schemas/PageInfo' }
     TripOccurrenceList:
       type: object

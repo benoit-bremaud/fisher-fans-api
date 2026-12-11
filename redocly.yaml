@@ -1,0 +1,11 @@
+# Configuration de `npx @redocly/cli@2 lint openapi.yaml`.
+# La règle no-invalid-media-type-examples interdit par défaut les propriétés
+# non déclarées dans les exemples. Elle produit alors des faux positifs sur les
+# schémas conditionnels (if/then/else de UserRegistration et BoatInput).
+# Les schémas d'entrée déclarent eux-mêmes `additionalProperties: false`.
+extends:
+  - recommended
+rules:
+  no-invalid-media-type-examples:
+    severity: warn
+    allowAdditionalProperties: true

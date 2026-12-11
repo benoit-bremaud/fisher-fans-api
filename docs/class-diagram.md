@@ -274,20 +274,23 @@ Les équipements de l'annexe 2 (sondeur, vivier, échelle, GPS, porte-cannes, ra
 | ID | Règle | Source |
 |---|---|---|
 | R-BOAT-1 | Un numéro de permis (`User.licenseNumber`) est exigé pour enregistrer une embarcation motorisée soumise à l'obligation réglementaire, notamment au-delà de 4,5 kW (environ 6 CV). Les autres embarcations s'enregistrent sans permis. Les modalités de vérification seront définies pendant le développement. | BF27, **Q3** |
-| R-BOAT-2 | `engineType = NONE` ⇒ `enginePowerHp` vide. | Proposée |
+| R-BOAT-2 | `engineType = NONE` ⇒ `enginePowerHp` vide ; sinon `enginePowerHp` est obligatoire, car la règle de permis en dépend. | Proposée, conséquence de Q3 |
 | R-BOAT-3 | `requiredLicense` est vide quand l'embarcation n'exige pas de permis. | Annexe 2, Q3 |
 | R-BOAT-4 | Un bateau peut avoir plusieurs photos. | **Q12** |
+| R-BOAT-5 | Un bateau utilisé par une sortie qui a des occurrences futures réservées ne peut pas être supprimé. | Proposée |
 | R-EQUIP-1 | Un utilisateur peut créer des équipements personnalisés (nom, description, sans photo). Seul leur créateur les modifie ou les supprime ; les équipements standard ne sont pas modifiables. | **Q12** |
 | R-TRIP-1 | Il faut posséder un bateau enregistré pour créer une sortie, et l'organisateur doit être **propriétaire** du bateau utilisé : `trip.organizer = trip.boat.owner`. | BF26, **Q4** |
 | R-TRIP-2 | `offeredSeats` est fixé par l'organisateur, s'applique à chaque occurrence et ne dépasse pas `boat.maxPassengers`. | Annexe 3, **Q10** |
 | R-TRIP-3 | Le mécanisme de récurrence est libre : règles hebdomadaires (`RecurrenceRule`) et occurrences ponctuelles. L'organisation précise des règles et des dates sera définie pendant l'implémentation. | **Q7** |
 | R-TRIP-4 | Modifier une règle de récurrence **conserve toutes les occurrences existantes**, réservées ou non. Par cohérence, la suppression d'une règle conserve aussi ses occurrences (elles sont détachées de la règle). | **Q8** |
 | R-TRIP-5 | `endAt > startAt` ; une occurrence qui a des réservations ne peut pas être supprimée. | Proposée |
+| R-TRIP-6 | Après création, seuls le titre, les informations pratiques, le prix et `offeredSeats` sont modifiables ; `offeredSeats` ne descend pas sous les places déjà réservées. Un changement de prix ne modifie pas le `totalPrice` des réservations existantes. | Proposée, cohérente avec Q9 |
 | R-BOOK-1 | `seatCount >= 1` ; une réservation vise une occurrence précise. | Annexe 4 |
 | R-BOOK-2 | Pour une occurrence, Σ `seatCount` ≤ `trip.offeredSeats` ; `/availableSeats = offeredSeats − Σ seatCount`. | Annexe 4, **Q11** |
 | R-BOOK-3 | Réservations concurrentes : premier arrivé, premier servi, sans jamais dépasser les places disponibles (contrôle et création atomiques). | **Q11** |
 | R-BOOK-4 | L'organisateur ne peut pas réserver sa propre sortie. | **Q10** |
-| R-BOOK-5 | `totalPrice` est calculé lors de la réservation puis enregistré : `PER_PERSON` ⇒ `price × seatCount` ; `GLOBAL` ⇒ formule définie pendant l'implémentation. | **Q9** |
+| R-BOOK-5 | `totalPrice` est calculé par le serveur lors de la réservation puis enregistré ; le client ne peut pas le fournir. `PER_PERSON` ⇒ `price × seatCount` ; `GLOBAL` ⇒ formule définie pendant l'implémentation. | **Q9** |
+| R-BOOK-6 | Une occurrence déjà passée ne peut pas être réservée. | Proposée |
 | R-PRO-1 | Un professionnel renseigne `companyName`, `activityType`, `siretNumber` et `commercialRegisterNumber`. Le SIRET est contrôlé sur son format (14 chiffres), sans vérification externe en V1. | Annexe 1, **Q14** |
 | R-LOG-1 | Chaque utilisateur a **un seul carnet de pêche global**, qui regroupe toutes ses captures indépendamment des sorties. Il n'existe pas de carnet par sortie. Les pages se consultent et se modifient individuellement. | BF7, BF12, BF16, BF18, **Q16** |
 | R-GDPR-1 | La suppression d'un compte supprime ou anonymise les données personnelles identifiantes (`anonymizedAt` renseigné) ; l'historique des sorties et réservations peut être conservé sous une forme non identifiante. | BF8, BN6, **Q15** |
@@ -306,6 +309,7 @@ Les équipements de l'annexe 2 (sondeur, vivier, échelle, GPS, porte-cannes, ra
 | D7 | Montants et mesures | `decimal` | Évite les erreurs d'arrondi. `enginePowerHp` est décimal pour les petits moteurs (9,9 CV) et le seuil d'environ 6 CV (Q3). |
 | D8 | Suppression de compte | Anonymisation (`anonymizedAt`) | Respecte le RGPD sans casser l'historique des autres utilisateurs (Q15). |
 | D9 | Organisateur | Association `organizes` conservée, alors qu'elle se déduit du propriétaire du bateau | L'annexe 3 demande l'organisateur ; une règle d'intégrité (R-TRIP-1) empêche toute divergence. |
+| D10 | Photos | `BoatPhoto.url` référence une image par son URL | L'envoi de fichiers n'est pas décrit par le contrat V1 ; il pourra s'ajouter sans changer le modèle. |
 
 ## 7. Points ouverts
 
@@ -317,6 +321,9 @@ Les équipements de l'annexe 2 (sondeur, vivier, échelle, GPS, porte-cannes, ra
 | Formule de `totalPrice` en tarif `GLOBAL` | À définir pendant l'implémentation | Q9 |
 | Changement d'occurrence d'une réservation | À définir pendant l'implémentation | Q10 |
 | Conséquences de la suppression d'un compte sur ses bateaux, sorties et réservations | À définir pendant le développement | Q15 |
+| Sort des sorties et occurrences non réservées d'un bateau supprimé | Non décidé | — |
+| Fuseau horaire appliqué aux heures des règles de récurrence | À définir pendant l'implémentation | Q7 |
+| Passage d'un compte particulier à professionnel (et inversement) | Non décidé | — |
 
 ## 8. Évolution du modèle
 

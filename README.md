@@ -34,6 +34,7 @@ Deux questions restent ouvertes : les filtres combinables et les limites de la r
 fisher-fans-api/
 ├── README.md                         Présentation du projet (ce fichier)
 ├── openapi.yaml                      Spécification OpenAPI 3.2 (livrable du devoir 2)
+├── redocly.yaml                      Configuration du validateur OpenAPI
 └── docs/
     ├── class-diagram.md              Diagramme de classes, règles métier, choix de modélisation
     ├── diagrams/
@@ -66,13 +67,20 @@ Le modèle métier est décrit dans [`docs/class-diagram.md`](docs/class-diagram
 
 [`openapi.yaml`](openapi.yaml), à la racine du dépôt, est le livrable principal du devoir 2. Il décrit 46 opérations réparties en 8 tags (authentification, utilisateurs, bateaux, équipements, sorties, occurrences, réservations, carnet de pêche), avec paramètres, corps de requête, réponses, exemples et schémas réutilisables. Chaque règle tranchée renvoie à sa question du devoir 2 (« Qn »).
 
+Conventions du contrat :
+
+- **Ressources d'un utilisateur (BF19) :** `/users/{userId}/boats`, `/fishing-trips`, `/bookings` et `/journal-entries`. Les collections `/boats`, `/fishing-trips` et `/bookings` servent à la recherche multicritère (BF20 à BF24).
+- **Création, modification, représentation :** chaque ressource a un schéma de réponse, un schéma `…Input` (création) et un schéma `…Update` (modification partielle, `PATCH`). Les schémas d'entrée refusent les propriétés inconnues : le client ne peut pas imposer un identifiant, un propriétaire ou un `totalPrice`.
+- **Listes :** toutes paginées (`page`, `perPage` entre 10 et 25), au format `{ data, pagination }`.
+- **Valeurs absentes :** dans les réponses, un champ facultatif est présent avec la valeur `null`.
+
 Validation :
 
 ```bash
 npx @redocly/cli@2 lint openapi.yaml
 ```
 
-Le document est valide (vérifié avec Redocly CLI 2.90.0). Il reste des avertissements de style assumés (serveur `localhost`, absence de licence) et un faux positif sur l'exemple d'inscription d'un professionnel : la règle `no-invalid-media-type-examples` interdit par défaut les propriétés supplémentaires, ce qui est incompatible avec la condition `if`/`then` du schéma `UserRegistration`. L'exemple est conforme au JSON Schema 2020-12.
+Le document est valide (vérifié avec Redocly CLI 2.90.0). Il reste deux avertissements de style assumés : serveur `localhost` et absence de licence. [`redocly.yaml`](redocly.yaml) désactive un faux positif de la règle `no-invalid-media-type-examples` sur les schémas conditionnels (`if`/`then`/`else`).
 
 ## État d'avancement
 
